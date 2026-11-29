@@ -1333,12 +1333,23 @@ def edge_words(toks, val, srcs, start=0, most=8, quiet=None):
             # backward
             if a - 1 >= start and ok(a - 1) and not sentence_end(a - 1):
                 one = a - 1 == start or sentence_end(a - 2) or toks[a - 2][1] in (val, "src", "label")
-                take = [a - 1] if one else ([a - 2, a - 1] if ok(a - 2) and not sentence_end(a - 2) else [])
-                prv = [w for x in take for w in lw(x)]
+                takes = [[a - 1]] if one else ([[a - 2, a - 1]] if ok(a - 2) and not sentence_end(a - 2) else [])
+                # (or the one word, four letters at least and the very word: "קודם שינשאו
+                # [להבחין] בין זרע כשר" for Rashi's "להבחין בין זרע כשר")
+                if not one and len(lw(a - 1)) == 1 and len(norm(lw(a - 1)[0])) >= 4:
+                    takes.append([a - 1])
                 for S in S_:
-                    if prv and any(close_form(W[0], S[i]) and close_form(W[1], S[i + 1]) and i - len(prv) >= 0 and
-                                   all(close_form(x, S[i - len(prv) + z]) for z, x in enumerate(prv))
-                                   for i in range(len(S) - 1)):
+                    take = []
+                    for tk in takes:
+                        prv = [w for x in tk for w in lw(x)]
+                        strict = len(tk) == 1 and not one
+                        if prv and any(close_form(W[0], S[i]) and close_form(W[1], S[i + 1]) and i - len(prv) >= 0 and
+                                       all((same_word(x, S[i - len(prv) + z]) if strict else close_form(x, S[i - len(prv) + z]))
+                                           for z, x in enumerate(prv))
+                                       for i in range(len(S) - 1)):
+                            take = tk
+                            break
+                    if take:
                         for x in take:
                             toks[x] = [toks[x][0], val] + list(toks[x][2:])
                             count += 1
@@ -6172,7 +6183,6 @@ def prepare_masechet(root, m, fix=None):
         report.append(f"ברא\"ש {rule_quotes(rosh, rif, al)} מילים בלשון הרי\"ף לפי כללי ההטיות וראשי התיבות")
         report.append(f"ברא\"ש {read_as_text(rosh, rif, al)} מילים שתוקנו כדי שההדגשה תיקרא כטקסט")
     from .shas_check import marked, marked_comm
-    issues += marked(rosh, m) + marked_comm(comm, m)
     # the amudim and the references as Oz Vehadar prints them ([נה:], (גיטין ו.))
     at = {"n": None}
     for x in rosh:
@@ -6196,6 +6206,28 @@ def prepare_masechet(root, m, fix=None):
     self_refs([e["tokens"] for e in comm], m)
     report.append(f"ב{comm_name} {rashi_after_ref(comm)} מילים אחרי מראה מקום (פסוק, משנה) שאינן לשון רש\"י")
     report.append(f"ב{comm_name} {rashi_repeats(comm)} מילים בביטוי של רש\"י שחוזר בדיון (מודגש רק בפעם הראשונה)")
+    # (the words between and at the edges of Rashi's bold once more, all of it now bold:
+    # a stretch made bold by a later pass has its edges too)
+    _again = 0
+    for e in comm:
+        if not e.get("rashi_loose"):
+            continue
+        ents = []
+        for q in e["rashi_loose"]:
+            i_ = q.index(None)
+            ents.append({"dh": q[:i_], "words": q[i_ + 1:]})
+        toks = e["tokens"]
+        groups = ref_groups(toks, e.get("dh_len", 0))
+        inref = {k for g in groups for k in g}
+        keep = [k for k in range(len(toks)) if k not in inref]
+        view = {"tokens": [toks[k] for k in keep], "dh_len": sum(1 for k in keep if k < e.get("dh_len", 0))}
+        before = [t[1] for t in view["tokens"]]
+        rashi_gaps(view, ents)
+        edge_words(view["tokens"], "rashi", e["rashi_loose"], view["dh_len"])
+        for i_, k in enumerate(keep):
+            toks[k] = view["tokens"][i_]
+        _again += sum(1 for i_, t in enumerate(view["tokens"]) if t[1] != before[i_])
+    report.append(f"ב{comm_name} {_again} מילים נוספו בקצות לשון רש\"י ובין חלקיה")
     # ("עובד כוכבים" one word in the commentary too: never half of it Rashi's bold)
     _pairs = 0
     for e in comm:
@@ -6229,6 +6261,7 @@ def prepare_masechet(root, m, fix=None):
         for p_ in s_["paras"]:
             _edge += edge_words(p_, True, srcs, quiet=OWN_VOICE | EXPLAINS)
     report.append(f"ברא\"ש {_edge} מילים בקצה ההדגשה שהרי\"ף ממשיך בהן")
+    issues += marked(rosh, m) + marked_comm(comm, m)
     report.append(f"ברא\"ש {whole_pairs(rosh)} מילים בצמדים שהם מילה אחת (עובד כוכבים) ובלשון הרא\"ש עצמו בקצה הדגשה")
     # (the suspect places, against Rashi's words the entry was compared with and the Rif's
     # passages on the subject, before those are let go)
