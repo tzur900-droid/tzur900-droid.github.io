@@ -1079,7 +1079,10 @@ def rashi_gaps(e, entries, gap=3):
     text, as the user asked. Within a sentence; not over a reference. In place."""
     toks = e["tokens"]
     start = e.get("dh_len", 0)
-    seqs = [[stem2(x) for x in r["words"]] for r in entries]
+    # (Rashi's dibbur with his words: the commentator brings it in the middle, "מחמת בעלה
+    # [ניזונית משל בעלה] שכתב לה" for Rashi's "נזונת משל בעלה. שכן כתב לה")
+    seqs = [[stem2(x) for x in list(r["dh"]) + list(r["words"])] for r in entries]
+    lseqs = [list(r["dh"]) + list(r["words"]) for r in entries]
     k, runs = start, []
     while k < len(toks):
         if toks[k][1] == "rashi":
@@ -1093,7 +1096,11 @@ def rashi_gaps(e, entries, gap=3):
         between = range(b1, a2)
         if not 1 <= len(between) <= gap or b1 - a1 < 2 or b2 - a2 < 2:
             continue
-        if any(toks[x][1] is not False or any(c in str(toks[x][0]) for c in "()[]") for x in between):
+        # (a word in brackets is as any other: where Rashi has it, or others in its place,
+        # bold, "אבל בעלמא [דלא] רמי" for Rashi's "לא רמי", "כיצד [רביעי שבחמיו
+        # (ושבאשתו)] שניה" for his "רביעי שבחמיו ושבחמותו שניה"; where Rashi goes on
+        # without it, the editor's addition, plain, "[ומתרץ]")
+        if any(toks[x][1] is not False for x in between):
             continue
         if any(str(toks[x][0]).rstrip().endswith((".", ":")) for x in list(between) + [b1 - 1]):
             continue
@@ -1107,15 +1114,51 @@ def rashi_gaps(e, entries, gap=3):
         if not left or not right:
             continue
         adjacent, replaced = False, False
-        for S in seqs:
-            for y in range(len(S) - len(left) + 1):
-                if S[y:y + len(left)] == left:
-                    z = y + len(left)
-                    if S[z:z + len(right)] == right:
-                        adjacent = True
-                    for d in range(1, gap + 2):
-                        if S[z + d:z + d + len(right)] == right:
-                            replaced = True
+
+        def eq(xs, ys):
+            # (words said a little differently are the same: "יהא" for Rashi's "יהיה")
+            return len(xs) == len(ys) and all(p == q or close_form(p, q) for p, q in zip(xs, ys))
+        # (the word before the gap alone, where the two do not go on in Rashi, four letters
+        # at least: "[לכתובתה] וכשהוזכרו [כ"ה שנים] לענין" for Rashi's "כתובה וכשהוזכרו
+        # עשרים וחמש לענין")
+        # (and so the word after it alone: "זמן [ולא הוי] מוקדם" for "זמן דלאו מוקדם ליהוי";
+        # and the words as written as well as their stems: "יהא" for Rashi's "יהיה")
+        lleft = lseq(toks[max(a1, b1 - 2):b1])[0]
+        lright = lseq(toks[a2:min(b2, a2 + 2)])[0]
+        tries = [(left, right, seqs), (lleft, lright, lseqs)]
+        tries += [(l_[-1:], r_, sq) for l_, r_, sq in tries[:2] if len(l_) == 2 and len(l_[-1]) >= 4]
+        tries += [(l_, r_[:1], sq) for l_, r_, sq in tries[:2] if len(r_) == 2 and len(r_[0]) >= 4]
+        for lf, rt, sq in tries:
+            for S in sq:
+                for y in range(len(S) - len(lf) + 1):
+                    if eq(S[y:y + len(lf)], lf):
+                        z = y + len(lf)
+                        if eq(S[z:z + len(rt)], rt):
+                            adjacent = True
+                        for d in range(1, 2 * gap + 1):
+                            if eq(S[z + d:z + d + len(rt)], rt):
+                                replaced = True
+            if adjacent:
+                break
+        if adjacent:
+            replaced = False
+        # (the words between are the dibbur of the saying the next stretch is from: "בעלה
+        # [ניזונית משל בעלה] שכתב לה" for Rashi's "נזונת משל בעלה. שכן כתב לה")
+        gw = [stem2(w) for w in lseq([toks[x] for x in between])[0]]
+        for r in entries:
+            D = [stem2(w) for w in r["dh"]]
+            W = [stem2(w) for w in r["words"]]
+            if len(gw) >= 2 and len(D) == len(gw) and all(p == q or same_word(p, q) for p, q in zip(D, gw)) \
+                    and any(W[o:o + len(right)] == right for o in range(3)):
+                replaced, adjacent = True, False
+                break
+            # (or the words between and the next stretch begin a saying of Rashi's, his dibbur:
+            # "פריעת בע\"ח [מצוה מצוה עליו]" for "פריעת בע\"ח מצוה. מצוה עליו", "אבל לית ליה
+            # [חזקה דאבהתיה]")
+            G = gw + right
+            if len(gw) >= 2 and eq((D + W)[:len(G)], G):
+                replaced, adjacent = True, False
+                break
         if replaced and not adjacent:
             for x in between:
                 toks[x] = [toks[x][0], "rashi"] + list(toks[x][2:])
@@ -1124,6 +1167,184 @@ def rashi_gaps(e, entries, gap=3):
             # without it, "עם פלוני [אסורה] לבעלה")
             toks[b1] = [toks[b1][0], "rashi"] + list(toks[b1][2:])
 
+
+
+def close_form(a, b):
+    """A word and its source's said a little differently, for carrying the bold on at its
+    edge (where the words before it already go on with the source's): same_word, or with
+    ו and י written or not and an ending ה, א, ן or נן more or less, three letters at least
+    left: "אמרינן קם ליה" for the Rif's "אמרי קים ליה", "לשויה" for "לשוויי", "מקרין"
+    for "מקרו"."""
+    if same_word(a, b):
+        return True
+
+    def c(w):
+        w = norm(w).rstrip(".,:;'\"")
+        w = w[:1] + w[1:].replace("ו", "").replace("י", "")
+        for end in ("ננ", "נ", "ה", "א"):
+            if w.endswith(end) and len(w) - len(end) >= 2:
+                return w[:-len(end)]
+        return w
+    x, y = c(a), c(b)
+    return len(x) >= 2 and x == y and min(len(norm(a)), len(norm(b))) >= 3
+
+
+EDGE_QUIET = None
+PEREK_NORM_ = {norm(w) for w in ("פרק", "בפרק", "ובפרק", "דפרק", "פ'", "בפ'", "ובפ'", "דפ'", "ריש", "בריש", "סוף", "בסוף", "שלהי", "בשלהי", "בהאשה", "בהבא")}
+
+
+def edge_words(toks, val, srcs, start=0, most=8, quiet=None):
+    """The bold carried on, word by word, over the words just before and after a bold
+    stretch that its source has right there (the user's marks: "[שאם מת] בעלה",
+    "להבחין [בין זרע כשר]", "[דלא יכנוס משום אחות] אשה:"), the stretch two words at least
+    and the source's two words at its edge the same. Also over the words the Rosh writes
+    for the Rif's "וגו'" (the rest of the verse) up to where the Rif goes on. Not over a word
+    that cites or names a place ("דתנן", "בפרק"), a reference, nor into brackets. srcs: the
+    source's sayings, each a list of loose words. -> words made bold."""
+    global EDGE_QUIET
+    if EDGE_QUIET is None:
+        EDGE_QUIET = CITES | QUOTING | OWN_VOICE | EXPLAINS | {norm(x) for x in REF_WORDS + list(DAF_WORDS)} | \
+            {norm(x) for x in ("כלומר", "פירוש", "פי'", "וכו'", "כו'", "וגו'", "ז\"ל", "גרסינן", "גרסי'",
+                                "וגרסינן", "דאמר", "דאמרינן", "כדאמרינן", "אמרינן", "ואמרינן", "דקי\"ל",
+                                "וקי\"ל", "קי\"ל", "וכתב", "כתב")}
+    S_ = [[w for w in S if w] for S in srcs]
+    S_ = [S for S in S_ if len(S) >= 3]
+    if not S_:
+        return 0
+    count = 0
+    n = len(toks)
+
+    def ok(k):
+        if not (start <= k < n):
+            return False
+        t = toks[k]
+        if t[1] is not False or not isinstance(t[0], str):
+            return False
+        w = t[0]
+        if any(c in w for c in "()[]") or norm(w) in (EDGE_QUIET if quiet is None else quiet):
+            return False
+        if not lseq([t], gentile=False)[0]:
+            return False
+        # (a name of a perek: "בפ' ב\"ש", "בפרק כיצד")
+        if any(norm(str(toks[j][0])) in PEREK_NORM_ for j in range(max(start, k - 2), k) if toks[j][1] is False):
+            return False
+        return True
+
+    def lw(k):
+        return lseq([toks[k]], gentile=False)[0]
+
+    def sentence_end(k):
+        return str(toks[k][0]).rstrip().endswith((".", ":"))
+    changed = True
+    rounds = 0
+    while changed and rounds < most:
+        changed, rounds = False, rounds + 1
+        k = start
+        runs = []
+        while k < n:
+            if toks[k][1] == val:
+                a = k
+                while k < n and toks[k][1] in (val, "src", "gem"):
+                    k += 1
+                while k > a and toks[k - 1][1] != val:
+                    k -= 1
+                runs.append((a, k))
+            k += 1
+        for a, e in runs:
+            inner = [x for x in range(a, e) if toks[x][1] == val]
+            W = [w for x in inner for w in lw(x)]
+            if len(W) < 2:
+                continue
+            # forward: two words that go on with the source's, or one where the sentence
+            # ends with it or the next bold stretch begins after it; or a word said otherwise
+            # between words that go on with it ("קם ליה [בקלא] דליתיה:" for the Rif's "קים
+            # ליה לקליה דליתיה", as the user decided: other words in the source's place, bold)
+            if e < n and ok(e) and not sentence_end(inner[-1]):
+                one = sentence_end(e) or e + 1 >= n or toks[e + 1][1] in (val, "src", "label")
+
+                def w1(x):
+                    v = lw(x) if x < n else []
+                    return v[0] if len(v) == 1 else None
+
+                def match(i):
+                    """-> the words to take, after the source's i, i+1 matched."""
+                    x0, x1, x2 = w1(e), w1(e + 1) if e + 1 < n and ok(e + 1) else None, \
+                        w1(e + 2) if e + 2 < n and toks[e + 2][1] in (False, val) else None
+                    s2, s3, s4 = (S[i + 2] if i + 2 < len(S) else None), (S[i + 3] if i + 3 < len(S) else None), \
+                        (S[i + 4] if i + 4 < len(S) else None)
+                    if x0 is None or s2 is None:
+                        return []
+                    c0 = close_form(x0, s2)
+                    if one:
+                        return [e] if c0 else []
+                    # (the Rosh's "וכו'" for the rest of the Rif's line: "מינאי [אינון וכו']")
+                    if c0 and e + 1 < n and norm(str(toks[e + 1][0])) in (norm("וכו'"), norm("כו'"), norm("וגו'")):
+                        return [e, e + 1]
+                    # (a word of the Rosh's own and then the Rif's words going on: the word stays
+                    # plain, as the user decided, and the Rif's after it bold: "שיש לו [לרבו]
+                    # קורת רוח" for the Rif's "שיש לו קורת רוח")
+                    xa = w1(e + 1) if e + 1 < n and ok(e + 1) else None
+                    xb = w1(e + 2) if e + 2 < n and ok(e + 2) else None
+                    if not c0 and xa is not None and xb is not None and s3 is not None and \
+                            close_form(xa, s2) and close_form(xb, s3) and len(norm(xa)) >= 3:
+                        return [e + 1, e + 2]
+                    if x1 is None:
+                        return []
+                    c1 = s3 is not None and close_form(x1, s3)
+                    if c0 and c1:
+                        return [e, e + 1]
+                    if not c0 and c1 and (sentence_end(e + 1) or (x2 is not None and s4 is not None and close_form(x2, s4))):
+                        return [e, e + 1]
+                    if c0 and not c1 and x2 is not None and s4 is not None and close_form(x2, s4) and ok(e + 2):
+                        return [e, e + 1, e + 2]
+                    return []
+                take = []
+                for S in S_:
+                    for i in range(len(S) - 2):
+                        if close_form(W[-2], S[i]) and close_form(W[-1], S[i + 1]):
+                            take = match(i)
+                            if take:
+                                break
+                    if take:
+                        break
+                if take:
+                    for x in take:
+                        toks[x] = [toks[x][0], val] + list(toks[x][2:])
+                        count += 1
+                    changed = True
+                else:
+                    # (the Rif's "וגו'": the rest of the verse the Rosh writes out, to where the
+                    # Rif goes on in the next bold stretch, eight words at most)
+                    nb = next((b for b, _ in runs if b > e), None)
+                    if nb is not None and nb - e <= 8 and all(ok(x) for x in range(e, nb)):
+                        Wn = [w for x in range(nb, min(n, nb + 3)) if toks[x][1] == val for w in lw(x)][:2]
+                        for S in S_:
+                            if len(Wn) < 2:
+                                break
+                            if any(close_form(W[-2], S[i]) and close_form(W[-1], S[i + 1]) and
+                                   norm(S[i + 2]) in (norm("וגו"), norm("וכו"), norm("כו"), norm("וגומר")) and
+                                   i + 4 < len(S) and close_form(Wn[0], S[i + 3]) and close_form(Wn[1], S[i + 4])
+                                   for i in range(len(S) - 4)):
+                                for x in range(e, nb):
+                                    toks[x] = [toks[x][0], val] + list(toks[x][2:])
+                                    count += 1
+                                changed = True
+                                break
+            # backward
+            if a - 1 >= start and ok(a - 1) and not sentence_end(a - 1):
+                one = a - 1 == start or sentence_end(a - 2) or toks[a - 2][1] in (val, "src", "label")
+                take = [a - 1] if one else ([a - 2, a - 1] if ok(a - 2) and not sentence_end(a - 2) else [])
+                prv = [w for x in take for w in lw(x)]
+                for S in S_:
+                    if prv and any(close_form(W[0], S[i]) and close_form(W[1], S[i + 1]) and i - len(prv) >= 0 and
+                                   all(close_form(x, S[i - len(prv) + z]) for z, x in enumerate(prv))
+                                   for i in range(len(S) - 1)):
+                        for x in take:
+                            toks[x] = [toks[x][0], val] + list(toks[x][2:])
+                            count += 1
+                        changed = True
+                        break
+    return count
 
 
 def mark_rashi_through_refs(e, near, gem, weak):
@@ -1146,6 +1367,8 @@ def mark_rashi_through_refs(e, near, gem, weak):
     rashi_whole(view, near)
     rashi_extend(view, near)
     rashi_gaps(view, near)
+    edge_words(view["tokens"], "rashi", [list(x["dh"]) + [None] + list(x["words"]) for x in near],
+               view.get("dh_len", 0))
     for i, k in enumerate(keep):
         toks[k] = view["tokens"][i]
     e["rashi_whole"] = {keep[i] for i in view["rashi_whole"]}
@@ -2480,6 +2703,11 @@ QUOTING = {norm(w) for w in ("דייקינן", "ודייקינן", "ודייק",
                                "ומשנינן", "ומשני", "ופרקינן", "ומסקינן", "מסקינן", "ומוקמינן", "ואוקימנא")}
 
 
+def _canon(w):
+    """A word with ו and י left out past its first letter."""
+    return w[:1] + w[1:].replace("ו", "").replace("י", "")
+
+
 def quoting_words(rosh, rif, al):
     """A word of the Rosh's own that tells how the Gemara goes on ("ודייקינן", "ופרכינן"),
     bold inside a quotation of the Rif where the Rif has not got it: plain, the Rosh's link
@@ -2489,10 +2717,12 @@ def quoting_words(rosh, rif, al):
         lo = max(0, al[i] - 3)
         hi = (al[i + 1] if i + 1 < len(rosh) and al[i + 1] > al[i] else al[i]) + 3
         have = {norm(t[0]).lstrip("ו") for p in rif[lo:hi + 1] for t in p["tokens"]}
+        # (said a little differently is the same: "ואוקימנא" for the Rif's "אוקמינא")
+        have |= {_canon(x) for x in have}
         for p in s["paras"]:
             for t in p:
                 w = norm(t[0])
-                if t[1] is True and w in QUOTING and w.lstrip("ו") not in have:
+                if t[1] is True and w in QUOTING and w.lstrip("ו") not in have and _canon(w.lstrip("ו")) not in have:
                     t[1] = False
                     count += 1
     return count
@@ -5993,6 +6223,12 @@ def prepare_masechet(root, m, fix=None):
         read_as_text(rosh, rif, al)
         apply_decisions(rosh, comm, m)
     report.append(f"{scattered(rosh, comm, rif=rif, al=al)} מילים בהדגשה מקוטעת (לא מודגשות)")
+    _edge = 0
+    for i, s_ in enumerate(rosh):
+        srcs = [lseq(rif_words_only(p_["tokens"]))[0] for p_ in subject_passages(rif, al, i, len(rosh), 6)]
+        for p_ in s_["paras"]:
+            _edge += edge_words(p_, True, srcs, quiet=OWN_VOICE | EXPLAINS)
+    report.append(f"ברא\"ש {_edge} מילים בקצה ההדגשה שהרי\"ף ממשיך בהן")
     report.append(f"ברא\"ש {whole_pairs(rosh)} מילים בצמדים שהם מילה אחת (עובד כוכבים) ובלשון הרא\"ש עצמו בקצה הדגשה")
     # (the suspect places, against Rashi's words the entry was compared with and the Rif's
     # passages on the subject, before those are let go)

@@ -33,3 +33,12 @@
 כתובות | דכל מילי דשייכי לישבע על הכתובה
 כתובות | ומנכסי יתומים דתנן בפרק הכותב
 יבמות | לה יבם ושריא לבעלה
+# the suspect places check: a word in brackets that Rashi has, an editor's correction in
+# round brackets, Rashi's dibbur in the middle, a word Rashi has at the edge of the bold
+יבמות | אבל בעלמא [דלא רמי] איסור אשת אח
+יבמות | כדתני רבי חייא בפרק כיצד
+יבמות | כיצד רביעי שבחמיו
+יבמות | מחמת בעלה ניזונית משל בעלה שכתב לה
+יבמות | להבחין בין זרע כשר
+יבמות | ולא יכנוס משום אחות אשה:
+יבמות | נחתך רגלו מן הארכובה ולמטה:

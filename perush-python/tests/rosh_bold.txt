@@ -67,3 +67,9 @@
 כתובות | טעמא דהשיאה וגירשה השיאה ונתארמלה
 כתובות | כל הפוחת ואפילו בתנאה
 כתובות | היו מכין אותו עד שתצא נפשו
+# the bold carried on over the Rif's words said a little differently at its edge, and over
+# an abbreviation (the suspect places check)
+יבמות | במחזיר את אשתו אמרינן קם ליה בקלא דליתיה
+יבמות | מפקינן לה מיניה בעל כרחיה
+יבמות | ואוקימנא למתניתין כרבי שמעון
+יבמות | ומקרין לה ככה יעשה
