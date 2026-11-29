@@ -5994,12 +5994,14 @@ def prepare_masechet(root, m, fix=None):
         apply_decisions(rosh, comm, m)
     report.append(f"{scattered(rosh, comm, rif=rif, al=al)} מילים בהדגשה מקוטעת (לא מודגשות)")
     report.append(f"ברא\"ש {whole_pairs(rosh)} מילים בצמדים שהם מילה אחת (עובד כוכבים) ובלשון הרא\"ש עצמו בקצה הדגשה")
+    # (the suspect places, against Rashi's words the entry was compared with and the Rif's
+    # passages on the subject, before those are let go)
+    from .shas_check import suspects
+    issues += suspects(rosh, comm, m, rif=rif, al=al)
     for e in comm:
         e.pop("rashi_seqs", None)
         e.pop("rashi_loose", None)
     issues += text_checks(rosh, rif, comm, m)
-    from .shas_check import suspects
-    issues += suspects(rosh, comm, m)
     return rosh, rif, comm, comm_name, report, issues, al
 
 

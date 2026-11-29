@@ -205,6 +205,9 @@ KINDS = {
     "susp_lone": "חשוד: מעט הדגשה בתוך הרבה טקסט רגיל (לא דיבור שלם)",
     "susp_torn": "חשוד: הדגשה שנקטעת בכמה מילים באמצע משפט",
     "susp_scatter": "חשוד: הדגשה מפוזרת בחתיכות קצרות",
+    "susp_island": "חשוד: קטע מודגש באמצע הרבה טקסט רגיל",
+    "susp_edge": "חשוד: מילה ליד ההדגשה שנמצאת במקור באותו מקום",
+    "susp_nosource": "חשוד: הדגשה שרובה לא נמצאת במקור",
 }
 
 
@@ -348,19 +351,25 @@ def marked_comm(comm, m, path=MARKED_COMM):
     return out
 
 
-def suspects(rosh, comm, m, lone=4, alone=10, torn=3, scatter=3, window=25):
+def suspects(rosh, comm, m, rif=None, al=None, lone=4, alone=10, torn=3, scatter=3, window=25):
     """The places a reader would stop at, in the bold of the commentary (Rashi's wording) and
-    of the Rosh (the Rif's wording), as the user asked, to be looked at and made rules of:
-      * a little bold in much plain text: a stretch of fewer than lone words, no other
-        bold within alone words of it, not a whole saying (the dibbur's own explanation);
-      * bold torn by a few words: one to torn plain words between two bold stretches in a
-        sentence;
-      * bold scattered: scatter short stretches (fewer than five words) or more within
-        window words.
-    -> issues ("susp_..."), each with the text around it, * before a bold word."""
+    of the Rosh (the Rif's wording), as the user marked them on the printed pages, to be
+    looked at and made rules of:
+      * susp_lone: a little bold in much plain text (fewer than lone words, no other bold
+        within alone words, not a whole sentence, not the opening of what is said);
+      * susp_island: a longer bold stretch (to twelve words) with much plain text on both
+        sides, not a whole sentence nor the opening;
+      * susp_torn: one to torn plain words in a sentence between two bold stretches;
+      * susp_scatter: scatter short stretches or more within window words;
+      * susp_edge: a plain word just before or after a bold stretch that its source (Rashi,
+        or the Rif on the subject) has right there: "[שאם מת] בעלה", "[דכל] מילי";
+      * susp_nosource: a bold stretch of three words or more most of which its source has
+        not: "בשאר [המלאכות השנויות במשנתינו]".
+    -> issues, each with the text around it, * before a bold word."""
+    from .shas import lseq, stem2, same_word, subject_passages, rif_words_only
     out = []
 
-    def scan(toks, where, val, start=0):
+    def scan(toks, where, val, srcs, start=0):
         idx = [k for k in range(start, len(toks)) if toks[k][1] not in ("gem", "src", "label")]
         if not idx:
             return
@@ -375,6 +384,12 @@ def suspects(rosh, comm, m, lone=4, alone=10, torn=3, scatter=3, window=25):
                 q = e
             else:
                 q += 1
+        # the source's words: stems, and three-word lines
+        S_ = [[stem2(w) for w in seq if w] for seq in srcs]
+        g3 = {tuple(S[i:i + 3]) for S in S_ for i in range(len(S) - 2)}
+
+        def stems(a, e):
+            return [stem2(w) for w in lseq([toks[idx[x]] for x in range(a, e)])[0]]
 
         def ctx(a, e):
             ks = idx[max(0, a - 6):min(len(idx), e + 6)]
@@ -382,19 +397,43 @@ def suspects(rosh, comm, m, lone=4, alone=10, torn=3, scatter=3, window=25):
 
         def ends(k):
             return str(toks[idx[k]][0]).rstrip().endswith((".", ":"))
+
+        def add(kind, a, e):
+            out.append({"kind": kind, "where": where, "text": ctx(a, e), "fixed": False})
         for r, (a, e) in enumerate(runs):
             left = runs[r - 1][1] if r else -10 ** 6
             right = runs[r + 1][0] if r + 1 < len(runs) else 10 ** 6
             n = e - a
             whole = (a == 0 or ends(a - 1)) and ends(e - 1)
-            # (not the start of what is said on a dibbur: a short saying of Rashi's opening
-            # it, the commentator going on in his own words, as the user allowed)
-            if n < lone and a - left > alone and right - e > alone and not whole and not (start and a == 0):
-                out.append({"kind": "susp_lone", "where": where, "text": ctx(a, e), "fixed": False})
+            opening = start and a == 0
+            if n < lone and a - left > alone and right - e > alone and not whole and not opening:
+                add("susp_lone", a, e)
+            elif lone <= n <= 12 and a - left > 15 and right - e > 15 and not whole and not opening \
+                    and len(idx) > 40:
+                add("susp_island", a, e)
             if r + 1 < len(runs):
                 gap = right - e
                 if 1 <= gap <= torn and not any(ends(x) for x in range(e - 1, right)):
-                    out.append({"kind": "susp_torn", "where": where, "text": ctx(a, runs[r + 1][1]), "fixed": False})
+                    add("susp_torn", a, runs[r + 1][1])
+            if not S_:
+                continue
+            st = stems(a, e)
+            gs = [tuple(st[i:i + 3]) for i in range(len(st) - 2)]
+            if len(st) >= 3 and gs and sum(g in g3 for g in gs) < 0.4 * len(gs):
+                add("susp_nosource", a, e)
+                continue
+            # the edges: the word after (or before) the stretch, where its source has it
+            if len(st) >= 2:
+                if e < len(idx) and not b[e] and not ends(e - 1):
+                    nxt = stems(e, e + 1)
+                    if nxt and any(S[i:i + 2] == st[-2:] and i + 2 < len(S) and (S[i + 2] == nxt[0] or same_word(S[i + 2], nxt[0]))
+                                   for S in S_ for i in range(len(S) - 2)):
+                        add("susp_edge", a, e + 1)
+                if a > 0 and not b[a - 1] and not ends(a - 1):
+                    prv = stems(a - 1, a)
+                    if prv and any(S[i:i + 2] == st[:2] and i > 0 and (S[i - 1] == prv[-1] or same_word(S[i - 1], prv[-1]))
+                                   for S in S_ for i in range(1, len(S) - 1)):
+                        add("susp_edge", a - 1, e)
         k = 0
         while k < len(runs):
             grp = [runs[k]]
@@ -403,13 +442,17 @@ def suspects(rosh, comm, m, lone=4, alone=10, torn=3, scatter=3, window=25):
                 grp.append(runs[j])
                 j += 1
             if len(grp) >= scatter and all(e - a < 5 for a, e in grp):
-                out.append({"kind": "susp_scatter", "where": where, "text": ctx(grp[0][0], grp[-1][1]), "fixed": False})
+                add("susp_scatter", grp[0][0], grp[-1][1])
                 k = j
             else:
                 k += 1
     for e in comm:
-        scan(e["tokens"], f"{m} מפרש קטע {e.get('para')}", "rashi", e.get("dh_len", 0))
-    for s in rosh:
+        srcs = [[w for w in seq if w] for seq in e.get("rashi_loose", [])]
+        scan(e["tokens"], f"{m} מפרש קטע {e.get('para')}", "rashi", srcs, e.get("dh_len", 0))
+    for i, s in enumerate(rosh):
+        srcs = []
+        if rif and al:
+            srcs = [lseq(rif_words_only(p["tokens"]))[0] for p in subject_passages(rif, al, i, len(rosh), 6)]
         for p in s["paras"]:
-            scan(p, f"{m} רא\"ש {s['perek']} סי' {s['num']}", True)
+            scan(p, f"{m} רא\"ש {s['perek']} סי' {s['num']}", True, srcs)
     return out
