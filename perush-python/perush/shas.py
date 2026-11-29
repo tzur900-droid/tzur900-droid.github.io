@@ -1125,6 +1125,7 @@ def rashi_gaps(e, entries, gap=3):
         # and the words as written as well as their stems: "יהא" for Rashi's "יהיה")
         lleft = lseq(toks[max(a1, b1 - 2):b1])[0]
         lright = lseq(toks[a2:min(b2, a2 + 2)])[0]
+        nb = len(lseq([toks[x] for x in between])[0])
         tries = [(left, right, seqs), (lleft, lright, lseqs)]
         tries += [(l_[-1:], r_, sq) for l_, r_, sq in tries[:2] if len(l_) == 2 and len(l_[-1]) >= 4]
         tries += [(l_, r_[:1], sq) for l_, r_, sq in tries[:2] if len(r_) == 2 and len(r_[0]) >= 4]
@@ -1135,7 +1136,10 @@ def rashi_gaps(e, entries, gap=3):
                         z = y + len(lf)
                         if eq(S[z:z + len(rt)], rt):
                             adjacent = True
-                        for d in range(1, 2 * gap + 1):
+                        # (Rashi's words in their place about as many: "[כ\"ה שנים]" for "עשרים
+                        # וחמש"; not his clause said in a word or two, "על אם אמו [שיתרחק
+                        # מאמו] וגזור נמי" for his "כדי שלא יפגע באמו", plain as the user decided)
+                        for d in range(1, nb + 2):
                             if eq(S[z + d:z + d + len(rt)], rt):
                                 replaced = True
             if adjacent:
