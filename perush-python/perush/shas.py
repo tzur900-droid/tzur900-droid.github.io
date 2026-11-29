@@ -1190,6 +1190,12 @@ def close_form(a, b):
 
 
 EDGE_QUIET = None
+
+
+def _bare(w):
+    """A word without one letter of ו, ד, ל, ב, ש, כ, מ or ה before it (two letters left)."""
+    w = norm(w)
+    return w[1:] if len(w) >= 3 and w[0] in "ודלבשכמה" else w
 PEREK_NORM_ = {norm(w) for w in ("פרק", "בפרק", "ובפרק", "דפרק", "פ'", "בפ'", "ובפ'", "דפ'", "ריש", "בריש", "סוף", "בסוף", "שלהי", "בשלהי", "בהאשה", "בהבא")}
 
 
@@ -1332,7 +1338,9 @@ def edge_words(toks, val, srcs, start=0, most=8, quiet=None):
                                 break
             # backward
             if a - 1 >= start and ok(a - 1) and not sentence_end(a - 1):
-                one = a - 1 == start or sentence_end(a - 2) or toks[a - 2][1] in (val, "src", "label")
+                # (after the words that bring the quotation, "כתב רש\"י ז\"ל [דכל] מילי", one word)
+                one = a - 1 == start or sentence_end(a - 2) or toks[a - 2][1] in (val, "src", "label") or \
+                    norm(str(toks[a - 2][0])) in {norm(x) for x in ("ז\"ל", "ז\"ל:", "כתב", "פירש", "פרש\"י", "פירש\"י", "כלומר")}
                 takes = [[a - 1]] if one else ([[a - 2, a - 1]] if ok(a - 2) and not sentence_end(a - 2) else [])
                 # (or the one word, four letters at least and the very word: "קודם שינשאו
                 # [להבחין] בין זרע כשר" for Rashi's "להבחין בין זרע כשר")
@@ -1344,7 +1352,11 @@ def edge_words(toks, val, srcs, start=0, most=8, quiet=None):
                         prv = [w for x in tk for w in lw(x)]
                         strict = len(tk) == 1 and not one
                         if prv and any(close_form(W[0], S[i]) and close_form(W[1], S[i + 1]) and i - len(prv) >= 0 and
-                                       all((same_word(x, S[i - len(prv) + z]) if strict else close_form(x, S[i - len(prv) + z]))
+                                       all((same_word(x, S[i - len(prv) + z]) if strict else
+                                            close_form(x, S[i - len(prv) + z]) or
+                                            # (the first word of the quotation with another letter
+                                            # before it: "דכל" for Rashi's "כל", as the user decided)
+                                            (one and len(prv) == 1 and _bare(x) == _bare(S[i - 1])))
                                            for z, x in enumerate(prv))
                                        for i in range(len(S) - 1)):
                             take = tk
