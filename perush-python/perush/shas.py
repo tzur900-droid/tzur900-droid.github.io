@@ -608,6 +608,12 @@ def parse_rashi(lines):
         # (a reference in brackets inside Rashi's words, "(דף לח:)": not his words, left
         # out when comparing, as the user said)
         rest = re.sub(r"\((?:דף|לקמן|לעיל|שם)[^()]{0,30}\)", " ", rest)
+        # (and a short one with a daf or a verse in it, "(ד.)", "(ויקרא י״ח:י״ז)": not a word
+        # of his either; a word of another reading, "(ואזיל)", stays)
+        rest = re.sub(r"\((?=[^()]{0,30}\))[^()]*?(?:[א-ת]{1,3}[.:]|\d|[׳״\"'][א-ת]?[:,])[^()]*?\)", " ", rest)
+        rest = re.sub(r"\((?:בראשית|שמות|ויקרא|במדבר|דברים|יהושע|שופטים|שמואל|מלכים|ישעיה|ישעיהו|ירמיה|ירמיהו|יחזקאל"
+                      r"|הושע|יואל|עמוס|עובדיה|יונה|מיכה|נחום|חבקוק|צפניה|חגי|זכריה|מלאכי|תהלים|משלי|איוב|שיר"
+                      r"|רות|איכה|קהלת|אסתר|דניאל|עזרא|נחמיה|דברי)[^()]{0,25}\)", " ", rest)
         dh, rest = dh.replace("''", '"').split(), rest.replace("''", '"').split()
         words, src = lseq(rest)
         dw, dsrc = lseq(dh)
@@ -997,7 +1003,11 @@ def rashi_extend(e, entries, most=4):
         lw = lseq([[w, False]])[0]
         if len(lw) != 1:
             return False
-        return stem2(lw[0]) == S[y] or same_word(lw[0], W[y]) or same_word(w, T[y])
+        # (or a letter before it said otherwise, "דכל" for Rashi's "לכל", a small change
+        # that does not change the meaning, as the user decided)
+        na, nb = norm(w).rstrip(".,:;"), norm(T[y]).rstrip(".,:;")
+        pre = len(na) >= 3 and len(nb) >= 3 and na[1:] == nb[1:] and na[0] in "ודהלבש" and nb[0] in "ודהלבש"
+        return stem2(lw[0]) == S[y] or same_word(lw[0], W[y]) or same_word(w, T[y]) or pre
     changed = True
     rounds = 0
     while changed and rounds < 3:
@@ -4911,7 +4921,9 @@ def rashi_after_ref(comm):
                 q = k - 1
                 while q >= a and k - q <= 5 and skel(toks[q][0]) not in PEREK_WORDS:
                     q -= 1
-                if q >= a and skel(toks[q][0]) in PEREK_WORDS and q - a >= 4:
+                # (no longer: what was matched with Rashi is his, "דתנן בפרק הכותב (לקמן
+                # פז.)" as Rashi writes it; the user decided that what Rashi brings is bold)
+                if QUOTE_PLAIN and q >= a and skel(toks[q][0]) in PEREK_WORDS and q - a >= 4:
                     for z in range(q, k):
                         toks[z] = [toks[z][0], False] + list(toks[z][2:])
                         count += 1
