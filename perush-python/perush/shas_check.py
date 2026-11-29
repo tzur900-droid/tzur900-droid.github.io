@@ -366,10 +366,10 @@ def suspects(rosh, comm, m, rif=None, al=None, lone=4, alone=10, torn=3, scatter
       * susp_nosource: a bold stretch of three words or more most of which its source has
         not: "בשאר [המלאכות השנויות במשנתינו]".
     -> issues, each with the text around it, * before a bold word."""
-    from .shas import lseq, stem2, same_word, subject_passages, rif_words_only
+    from .shas import lseq, stem2, same_word, subject_passages, rif_words_only, norm, CITES, REF_WORDS, DAF_WORDS, GEM_GRAMS
     out = []
 
-    def scan(toks, where, val, srcs, start=0):
+    def scan(toks, where, val, srcs, start=0, gem=False):
         idx = [k for k in range(start, len(toks)) if toks[k][1] not in ("gem", "src", "label")]
         if not idx:
             return
@@ -387,6 +387,7 @@ def suspects(rosh, comm, m, rif=None, al=None, lone=4, alone=10, torn=3, scatter
         # the source's words: stems, and three-word lines
         S_ = [[stem2(w) for w in seq if w] for seq in srcs]
         g3 = {tuple(S[i:i + 3]) for S in S_ for i in range(len(S) - 2)}
+        bags = [set(S) for S in S_]
 
         def stems(a, e):
             return [stem2(w) for w in lseq([toks[idx[x]] for x in range(a, e)])[0]]
@@ -397,6 +398,12 @@ def suspects(rosh, comm, m, rif=None, al=None, lone=4, alone=10, torn=3, scatter
 
         def ends(k):
             return str(toks[idx[k]][0]).rstrip().endswith((".", ":"))
+
+        def quiet(k):
+            # (a word that leads into a quotation or names a place is the commentator's own,
+            # though the source has it there too: "דתנן", "בפרק")
+            w = norm(str(toks[idx[k]][0]))
+            return w in CITES or w in {norm(x) for x in REF_WORDS} or w in {norm(x) for x in DAF_WORDS}
 
         def add(kind, a, e):
             out.append({"kind": kind, "where": where, "text": ctx(a, e), "fixed": False})
@@ -419,18 +426,26 @@ def suspects(rosh, comm, m, rif=None, al=None, lone=4, alone=10, torn=3, scatter
                 continue
             st = stems(a, e)
             gs = [tuple(st[i:i + 3]) for i in range(len(st) - 2)]
+            # (most of its words in no one saying of the source, in any order: the commentator
+            # says Rashi's words in his own order, "מוכר לנשים בשמים" for "מוכר בשמים לנשים";
+            # nor three in a row in the Gemara)
             if len(st) >= 3 and gs and sum(g in g3 for g in gs) < 0.4 * len(gs):
-                add("susp_nosource", a, e)
-                continue
+                bag = set(st)
+                best = max((len(bag & B) for B in bags), default=0)
+                lw = lseq([toks[idx[x]] for x in range(a, e)], gentile=False)[0]
+                lg = [tuple(lw[i:i + 3]) for i in range(len(lw) - 2)]
+                if best < 0.6 * len(bag) and not (gem and lg and sum(g in GEM_GRAMS for g in lg) >= 0.4 * len(lg)):
+                    add("susp_nosource", a, e)
+                    continue
             # the edges: the word after (or before) the stretch, where its source has it
             if len(st) >= 2:
                 if e < len(idx) and not b[e] and not ends(e - 1):
-                    nxt = stems(e, e + 1)
+                    nxt = stems(e, e + 1) if not quiet(e) else []
                     if nxt and any(S[i:i + 2] == st[-2:] and i + 2 < len(S) and (S[i + 2] == nxt[0] or same_word(S[i + 2], nxt[0]))
                                    for S in S_ for i in range(len(S) - 2)):
                         add("susp_edge", a, e + 1)
                 if a > 0 and not b[a - 1] and not ends(a - 1):
-                    prv = stems(a - 1, a)
+                    prv = stems(a - 1, a) if not quiet(a - 1) else []
                     if prv and any(S[i:i + 2] == st[:2] and i > 0 and (S[i - 1] == prv[-1] or same_word(S[i - 1], prv[-1]))
                                    for S in S_ for i in range(1, len(S) - 1)):
                         add("susp_edge", a - 1, e)
@@ -448,7 +463,7 @@ def suspects(rosh, comm, m, rif=None, al=None, lone=4, alone=10, torn=3, scatter
                 k += 1
     for e in comm:
         srcs = [[w for w in seq if w] for seq in e.get("rashi_loose", [])]
-        scan(e["tokens"], f"{m} מפרש קטע {e.get('para')}", "rashi", srcs, e.get("dh_len", 0))
+        scan(e["tokens"], f"{m} מפרש קטע {e.get('para')}", "rashi", srcs, e.get("dh_len", 0), gem=True)
     for i, s in enumerate(rosh):
         srcs = []
         if rif and al:
