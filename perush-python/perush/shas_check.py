@@ -202,6 +202,9 @@ KINDS = {
     "overlap": "שורות שעולות זו על זו",
     "words": "מילים חסרות או כפולות",
     "days": "ימי לימוד שלא מסומנים פעם אחת",
+    "susp_lone": "חשוד: מעט הדגשה בתוך הרבה טקסט רגיל (לא דיבור שלם)",
+    "susp_torn": "חשוד: הדגשה שנקטעת בכמה מילים באמצע משפט",
+    "susp_scatter": "חשוד: הדגשה מפוזרת בחתיכות קצרות",
 }
 
 
@@ -342,4 +345,71 @@ def marked_comm(comm, m, path=MARKED_COMM):
         hits = [k for k in range(len(seq) - len(w) + 1) if seq[k:k + len(w)] == w]
         if not hits or not all(flat[hits[0] + q][1] in ("rashi", "dh", True) for q in range(len(w))):
             out.append({"kind": "regress", "where": m, "text": ph, "fixed": False})
+    return out
+
+
+def suspects(rosh, comm, m, lone=4, alone=10, torn=3, scatter=3, window=25):
+    """The places a reader would stop at, in the bold of the commentary (Rashi's wording) and
+    of the Rosh (the Rif's wording), as the user asked, to be looked at and made rules of:
+      * a little bold in much plain text: a stretch of fewer than lone words, no other
+        bold within alone words of it, not a whole saying (the dibbur's own explanation);
+      * bold torn by a few words: one to torn plain words between two bold stretches in a
+        sentence;
+      * bold scattered: scatter short stretches (fewer than five words) or more within
+        window words.
+    -> issues ("susp_..."), each with the text around it, * before a bold word."""
+    out = []
+
+    def scan(toks, where, val, start=0):
+        idx = [k for k in range(start, len(toks)) if toks[k][1] not in ("gem", "src", "label")]
+        if not idx:
+            return
+        b = [toks[k][1] == val for k in idx]
+        runs, q = [], 0
+        while q < len(idx):
+            if b[q]:
+                e = q
+                while e < len(idx) and b[e]:
+                    e += 1
+                runs.append((q, e))
+                q = e
+            else:
+                q += 1
+
+        def ctx(a, e):
+            ks = idx[max(0, a - 6):min(len(idx), e + 6)]
+            return " ".join(("*" if toks[k][1] == val else "") + str(toks[k][0]) for k in ks)
+
+        def ends(k):
+            return str(toks[idx[k]][0]).rstrip().endswith((".", ":"))
+        for r, (a, e) in enumerate(runs):
+            left = runs[r - 1][1] if r else -10 ** 6
+            right = runs[r + 1][0] if r + 1 < len(runs) else 10 ** 6
+            n = e - a
+            whole = (a == 0 or ends(a - 1)) and ends(e - 1)
+            # (not the start of what is said on a dibbur: a short saying of Rashi's opening
+            # it, the commentator going on in his own words, as the user allowed)
+            if n < lone and a - left > alone and right - e > alone and not whole and not (start and a == 0):
+                out.append({"kind": "susp_lone", "where": where, "text": ctx(a, e), "fixed": False})
+            if r + 1 < len(runs):
+                gap = right - e
+                if 1 <= gap <= torn and not any(ends(x) for x in range(e - 1, right)):
+                    out.append({"kind": "susp_torn", "where": where, "text": ctx(a, runs[r + 1][1]), "fixed": False})
+        k = 0
+        while k < len(runs):
+            grp = [runs[k]]
+            j = k + 1
+            while j < len(runs) and runs[j][1] - grp[0][0] <= window:
+                grp.append(runs[j])
+                j += 1
+            if len(grp) >= scatter and all(e - a < 5 for a, e in grp):
+                out.append({"kind": "susp_scatter", "where": where, "text": ctx(grp[0][0], grp[-1][1]), "fixed": False})
+                k = j
+            else:
+                k += 1
+    for e in comm:
+        scan(e["tokens"], f"{m} מפרש קטע {e.get('para')}", "rashi", e.get("dh_len", 0))
+    for s in rosh:
+        for p in s["paras"]:
+            scan(p, f"{m} רא\"ש {s['perek']} סי' {s['num']}", True)
     return out

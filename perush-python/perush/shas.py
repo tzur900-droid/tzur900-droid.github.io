@@ -665,7 +665,10 @@ def rashi_whole(e, entries):
                 # (where it opens what is said on a dibbur, as Rashi says it: right after the
                 # dibbur or a sentence's end; not his three words again inside the
                 # commentator's own discussion, "וכנסה סתם ונמצאו עליה נדרים" ...)
-                opens = src[q] == start or (src[q] > 0 and str(toks[src[q] - 1][0]).rstrip().endswith((".", ":")))
+                # (or after a word or two of Rashi's dibbur the commentator brings after his own,
+                # "חולץ [לה] יבם ושריא לבעלה" for Rashi's on "חולץ לה")
+                opens = src[q] == start or (src[q] > 0 and str(toks[src[q] - 1][0]).rstrip().endswith((".", ":"))) or \
+                    (src[q] - start <= 2 and all(toks[k][1] in ("rashi", "dh", True) for k in range(start, src[q])))
                 if S[q:q + 3] == key and src[q] >= start and opens and \
                         all(toks[src[x]][1] in (False, "rashi") for x in range(q, q + 3)):
                     for x in range(q, q + 3):
@@ -1026,7 +1029,8 @@ def rashi_extend(e, entries, most=4):
             if b - a < 3:
                 continue
             Wr, srcr = lseq(toks[a:b])
-            if len(Wr) < 3 or len(set(srcr)) != len(srcr):
+            # (an abbreviation in it is no matter: its ends are what is compared)
+            if len(Wr) < 3:
                 continue
             Sr = [stem2(x) for x in Wr]
             for S, W, T in seqs:
@@ -1093,32 +1097,33 @@ def rashi_gaps(e, entries, gap=3):
             continue
         if any(str(toks[x][0]).rstrip().endswith((".", ":")) for x in list(between) + [b1 - 1]):
             continue
-        # (one word alone between two stretches of his, though from two of his comments:
-        # "עם פלוני [אסורה] לבעלה", the bold read on as one text, as the user asked)
-        if len(between) == 1:
-            toks[b1] = [toks[b1][0], "rashi"] + list(toks[b1][2:])
-            continue
+        # (as the user decided: where the bold reads on by itself without the words between,
+        # Rashi's own words going on one after the other, they are the commentator's
+        # addition and stay plain, "על אם אמו [שיתרחק מאמו] וגזור נמי", "לבנו [קאי וה"ק]
+        # כי יסיר"; where Rashi has other words in their place, the commentator said his
+        # words otherwise: bold, "[...] לבעלה")
         left = [stem2(w) for w in lseq(toks[max(a1, b1 - 2):b1])[0]]
         right = [stem2(w) for w in lseq(toks[a2:min(b2, a2 + 2)])[0]]
         if not left or not right:
             continue
-        ok = False
+        adjacent, replaced = False, False
         for S in seqs:
             for y in range(len(S) - len(left) + 1):
                 if S[y:y + len(left)] == left:
                     z = y + len(left)
-                    # (the right stretch within a few words after it in Rashi)
-                    for d in range(0, gap + 1):
+                    if S[z:z + len(right)] == right:
+                        adjacent = True
+                    for d in range(1, gap + 2):
                         if S[z + d:z + d + len(right)] == right:
-                            ok = True
-                            break
-                if ok:
-                    break
-            if ok:
-                break
-        if ok:
+                            replaced = True
+        if replaced and not adjacent:
             for x in between:
                 toks[x] = [toks[x][0], "rashi"] + list(toks[x][2:])
+        elif len(between) == 1 and not adjacent and not replaced:
+            # (one word between stretches of two of his comments: the bold does not read on
+            # without it, "עם פלוני [אסורה] לבעלה")
+            toks[b1] = [toks[b1][0], "rashi"] + list(toks[b1][2:])
+
 
 
 def mark_rashi_through_refs(e, near, gem, weak):
@@ -5993,6 +5998,8 @@ def prepare_masechet(root, m, fix=None):
         e.pop("rashi_seqs", None)
         e.pop("rashi_loose", None)
     issues += text_checks(rosh, rif, comm, m)
+    from .shas_check import suspects
+    issues += suspects(rosh, comm, m)
     return rosh, rif, comm, comm_name, report, issues, al
 
 
