@@ -1,0 +1,38 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.tzur.chatonly"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.tzur.chatonly"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    // A fixed key, so every new build installs over the previous one.
+    signingConfigs {
+        release {
+            storeFile file("chatonly.keystore")
+            storePassword "chatonly"
+            keyAlias "chatonly"
+            keyPassword "chatonly"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
