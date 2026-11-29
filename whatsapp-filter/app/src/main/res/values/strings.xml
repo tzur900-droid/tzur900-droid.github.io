@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">צ\'אטים בלבד</string>
+    <string name="service_name">צ\'אטים בלבד לווטסאפ</string>
+    <string name="service_description">משאיר בווטסאפ רק צ\'אטים של אחד על אחד: כשנכנסים לעדכונים (סטטוסים וערוצים), לקהילות או לקבוצה, האפליקציה מחזירה מיד לצ\'אטים. היא לא קוראת, לא שומרת ולא שולחת שום מידע.</string>
+</resources>
