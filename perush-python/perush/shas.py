@@ -973,8 +973,22 @@ def rashi_extend(e, entries, most=4):
     start = e.get("dh_len", 0)
     seqs = []
     for r in entries:
-        W = list(r["words"])
-        seqs.append(([stem2(x) for x in W], W, [r["text"][k] for k in r["src"]]))
+        # (his dibbur with what he says on it, one run of his words: "אמו אנוסת אביו
+        # שנשאה...", as the user decided, what Rashi brings is bold, his dibbur too)
+        W = list(r["dh"]) + list(r["words"])
+        T = [r["dh_text"][k] for k in r["dsrc"]] + [r["text"][k] for k in r["src"]]
+        seqs.append(([stem2(x) for x in W], W, T))
+
+    def split(k, k2, T, y):
+        # (two words of the commentator's for one of Rashi's: "שאם מת", Rashi's "שמת")
+        if not (0 <= k < len(toks) and 0 <= k2 < len(toks)) or not (0 <= y < len(T)):
+            return False
+        a_, b_ = str(toks[k][0]), str(toks[k2][0])
+        if toks[k][1] is not False or toks[k2][1] is not False:
+            return False
+        w = norm(T[y]).rstrip(".,:;")
+        na, nb = norm(a_).rstrip(".,:;"), norm(b_).rstrip(".,:;")
+        return len(na) >= 2 and len(nb) >= 2 and w == na[0] + nb and na[0] in "שדוכ"
 
     def same(k, S, W, T, y):
         w = toks[k][0]
@@ -1010,9 +1024,15 @@ def rashi_extend(e, entries, most=4):
                 for y in range(len(S) - 2):
                     if S[y:y + 3] == Sr[-3:]:
                         x, z, got = b, y + 3, []
-                        while x < len(toks) and z < len(S) and len(got) < most and same(x, S, W, T, z):
-                            got.append(x)
-                            x, z = x + 1, z + 1
+                        while x < len(toks) and z < len(S) and len(got) < most:
+                            if same(x, S, W, T, z):
+                                got.append(x)
+                                x, z = x + 1, z + 1
+                            elif split(x, x + 1, T, z):
+                                got += [x, x + 1]
+                                x, z = x + 2, z + 1
+                            else:
+                                break
                         for g in got:
                             toks[g] = [toks[g][0], "rashi"] + list(toks[g][2:])
                             changed = True
@@ -1022,9 +1042,15 @@ def rashi_extend(e, entries, most=4):
                 for y in range(len(S) - 2):
                     if S[y:y + 3] == Sr[:3]:
                         x, z, got = a - 1, y - 1, []
-                        while x >= start and z >= 0 and len(got) < most and same(x, S, W, T, z):
-                            got.append(x)
-                            x, z = x - 1, z - 1
+                        while x >= start and z >= 0 and len(got) < most:
+                            if same(x, S, W, T, z):
+                                got.append(x)
+                                x, z = x - 1, z - 1
+                            elif x - 1 >= start and split(x - 1, x, T, z):
+                                got += [x, x - 1]
+                                x, z = x - 2, z - 1
+                            else:
+                                break
                         for g in got:
                             toks[g] = [toks[g][0], "rashi"] + list(toks[g][2:])
                             changed = True
@@ -1056,6 +1082,11 @@ def rashi_gaps(e, entries, gap=3):
         if any(toks[x][1] is not False or any(c in str(toks[x][0]) for c in "()[]") for x in between):
             continue
         if any(str(toks[x][0]).rstrip().endswith((".", ":")) for x in list(between) + [b1 - 1]):
+            continue
+        # (one word alone between two stretches of his, though from two of his comments:
+        # "עם פלוני [אסורה] לבעלה", the bold read on as one text, as the user asked)
+        if len(between) == 1:
+            toks[b1] = [toks[b1][0], "rashi"] + list(toks[b1][2:])
             continue
         left = [stem2(w) for w in lseq(toks[max(a1, b1 - 2):b1])[0]]
         right = [stem2(w) for w in lseq(toks[a2:min(b2, a2 + 2)])[0]]
@@ -4339,9 +4370,11 @@ def sources(root, m):
         if p:
             comm, comm_name = p, nm
             break
-    gem = [find_file(os.path.join(root, "אוצריא", "תלמוד בבלי"), f"{m}.txt"),
+    # (the Gemara and Rashi of נידה are named נדה in the library)
+    alias = {"נידה": "נדה"}.get(m, m)
+    gem = [find_file(os.path.join(root, "אוצריא", "תלמוד בבלי"), f"{m}.txt", f"{alias}.txt"),
            find_file(os.path.join(root, "OraytaToOtzaria"), f"{m}.txt")]
-    rashi = [find_file(os.path.join(rish, "רשי"), f"רשי על {m}.txt"),
+    rashi = [find_file(os.path.join(rish, "רשי"), f"רשי על {m}.txt", f"רשי על {alias}.txt"),
              find_file(os.path.join(root, "OraytaToOtzaria"), f"תלמוד בבלי - {m} - רשי.txt")]
     # where Rashi's commentary stops, the Rashbam's printed in its place (Bava Batra from
     # 29a, Pesachim perek 10)
