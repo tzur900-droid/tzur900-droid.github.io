@@ -40,7 +40,10 @@ public class ChatOnlyService extends AccessibilityService {
             "status", "newsletter", "channel", "community", "group", "updates"
     };
     /** Always allowed, even if the name contains a blocked word. */
-    private static final String[] ALLOWED_SCREENS = {"registration", "privacy", "settings"};
+    private static final String[] ALLOWED_SCREENS = {
+            "registration", "privacy", "settings", "blacklist", "blocklist", "exclude",
+            "picker", "contact", "setting", "prefs"
+    };
 
     /** Text in an open chat that means it is a group. */
     private static final String[] GROUP_HINTS = {
@@ -51,6 +54,8 @@ public class ChatOnlyService extends AccessibilityService {
     private static final int MAX_NODES = 2500;
 
     private long lastActionAt = 0;
+    /** True while a settings / privacy / picker screen of WhatsApp is open: never block there. */
+    private boolean onSettingsScreen = false;
 
     // ---- report (for fixing the detection) ----
     static volatile boolean connected = false;
@@ -81,6 +86,7 @@ public class ChatOnlyService extends AccessibilityService {
                 && event.getClassName() != null) {
             String cls = event.getClassName().toString();
             addLog("מסך: " + cls);
+            if (cls.startsWith("com.whatsapp")) onSettingsScreen = isAllowedScreen(cls);
             if (isBlockedScreen(cls)) {
                 goBack("מסך חסום " + cls);
                 return;
@@ -105,6 +111,12 @@ public class ChatOnlyService extends AccessibilityService {
 
     // ---------- detection ----------
 
+    private static boolean isAllowedScreen(String className) {
+        String c = className.toLowerCase(Locale.ROOT);
+        for (String ok : ALLOWED_SCREENS) if (c.contains(ok)) return true;
+        return false;
+    }
+
     private static boolean isBlockedScreen(String className) {
         if (!className.startsWith("com.whatsapp")) return false;
         String c = className.toLowerCase(Locale.ROOT);
@@ -123,12 +135,12 @@ public class ChatOnlyService extends AccessibilityService {
                 break;
             }
         }
-        if (!chatsSelected) {
+        if (!chatsSelected && !onSettingsScreen) {
             String r = tabRules(nodes);
             if (r != null) return r;
         }
         // 3. An open group chat.
-        if (isInConversation(nodes) && isGroupChat(nodes)) return "צ'אט קבוצתי";
+        if (!onSettingsScreen && isInConversation(nodes) && isGroupChat(nodes)) return "צ'אט קבוצתי";
         return null;
     }
 
