@@ -139,6 +139,8 @@ public class ChatOnlyService extends AccessibilityService {
             String r = tabRules(nodes);
             if (r != null) return r;
         }
+        // A channel opens in the same screen as a chat; it has its own parts.
+        if (!onSettingsScreen && isChannelOpen(nodes)) return "ערוץ";
         // 3. An open group chat.
         if (!onSettingsScreen && isInConversation(nodes) && isGroupChat(nodes)) return "צ'אט קבוצתי";
         return null;
@@ -150,6 +152,25 @@ public class ChatOnlyService extends AccessibilityService {
             if (id != null && (id.endsWith("/conversation_contact_name")
                     || id.endsWith("/conversation_contact_status")
                     || id.endsWith("/entry"))) return true;
+        }
+        return false;
+    }
+
+    /** View ids found only in a channel (seen in a report from WhatsApp). */
+    private static final String[] CHANNEL_IDS = {
+            "/follow_channel_button", "/newsletter_follow_privacy_banner",
+            "/newsletter_banner_swap_slot"
+    };
+
+    private static boolean isChannelOpen(List<AccessibilityNodeInfo> nodes) {
+        for (AccessibilityNodeInfo n : nodes) {
+            String id = n.getViewIdResourceName();
+            if (id == null) continue;
+            for (String c : CHANNEL_IDS) if (id.endsWith(c)) return true;
+            if (id.endsWith("/conversation_contact_status") && n.getText() != null) {
+                String s = n.getText().toString().toLowerCase(Locale.ROOT);
+                if (s.contains("עוקבים") || s.contains("followers") || s.contains("subscribers")) return true;
+            }
         }
         return false;
     }
