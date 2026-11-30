@@ -62,6 +62,14 @@ public class ChatOnlyService extends AccessibilityService {
     private static final ArrayDeque<String> log = new ArrayDeque<>();
     private static volatile String lastScreen = "";
     private long lastDumpAt = 0;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable settledDump = () -> {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r != null && r.getPackageName() != null
+                && r.getPackageName().toString().startsWith("com.whatsapp")) {
+            lastScreen = dump(collect(r));
+        }
+    };
 
     @Override
     protected void onServiceConnected() {
@@ -99,11 +107,15 @@ public class ChatOnlyService extends AccessibilityService {
 
         List<AccessibilityNodeInfo> nodes = collect(root);
 
+        // Keep a picture of the screen for the report: now and then, and once more
+        // when the screen settles, so the report always shows the last screen.
         long now = SystemClock.uptimeMillis();
         if (now - lastDumpAt > 800) {
             lastDumpAt = now;
             lastScreen = dump(nodes);
         }
+        handler.removeCallbacks(settledDump);
+        handler.postDelayed(settledDump, 1000);
 
         String why = blockedReason(nodes);
         if (why != null) goBack(why);
