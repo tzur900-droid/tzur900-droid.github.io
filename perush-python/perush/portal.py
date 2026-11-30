@@ -568,3 +568,88 @@ def portal_page(w, h, items, foot_title, foot_lines, dedication=(), margin=22.0)
         p.restore()
         PAPER[0] = "white"
     return paint
+
+
+# the cleaned gate of the Vilna Shas (data/gates/vilna_gate.png): its size, the opening between
+# the inner columns and the cartouche in the railing at its foot, in its pixels
+VILNA = dict(file="vilna_gate.png", size=(1816, 2688), opening=(575, 940, 1252, 1895),
+             cartouche=(924, 2212, 262, 104))
+
+
+def vilna_page(w, h, items, foot_title, foot_lines, dedication=(), margin=18.0):
+    """the title page on the gate of the Vilna Shas: the engraving, as large as the page
+    holds; in its opening the words as on the gate before (design.gate_page): the great shaded
+    name, the lines under it and the dedication at the foot; the days of learning in the
+    cartouche."""
+    import os
+    from PySide6.QtGui import QImage
+    path = os.path.join(os.path.dirname(__file__), "..", "data", "gates", VILNA["file"])
+    img = QImage(path)
+    iw, ih = VILNA["size"]
+    s = min((w - 2 * margin) / iw, (h - 2 * margin) / ih)
+    ox, oy = (w - iw * s) / 2, (h - ih * s) / 2
+
+    def X(x):
+        return ox + x * s
+
+    def Y(y):
+        return oy + y * s
+
+    def paint(p):
+        p.save()
+        p.setRenderHint(p.RenderHint.Antialiasing, True)
+        p.setRenderHint(p.RenderHint.SmoothPixmapTransform, True)
+        p.drawImage(QRectF(ox, oy, iw * s, ih * s), img)
+        x1, y1, x2, y2 = VILNA["opening"]
+        mid = (X(x1) + X(x2)) / 2
+        w_in = X(x2) - X(x1) - 8
+        top, bot = Y(y1), Y(y2)
+        ded_h = 0.0
+        if dedication:
+            dst = [fit(Style(TEXT_FONT, 9.0), t, w_in) for t in dedication]
+            ded_h = sum(st.size * 1.45 for st in dst) + 14
+            yy = bot - ded_h + 4
+            divider(p, mid, yy, 24, LINE)
+            yy += 6
+            for t, st in zip(dedication, dst):
+                yy += st.size * 1.45
+                text_c(p, mid, yy, t, st, "#111111")
+        ops, y, last = [], 0.0, 0.0
+        for it in items:
+            if it[0] == "shaded":
+                size = last * it[3] if len(it) > 3 else it[2]
+                st = Style(TITLE_FONT, size, True)
+                r = text_path(0, 0, it[1], st).boundingRect()
+                last = size * min(1.0, (w_in - 6) / r.width())
+                st = Style(TITLE_FONT, last, True)
+                y += st.size * (0.8 if not ops else 1.0)
+                ops.append(("shaded", y, it[1], st))
+                y += st.size * 0.25
+            elif it[0] == "text":
+                st = fit(Style(TITLE_FONT, it[2], True), it[1], w_in)
+                y += st.size * 1.45
+                ops.append(("text", y, it[1], st))
+            else:
+                y += 18
+                ops.append(("div", y - 4, None, None))
+                y += 4
+        avail = bot - ded_h - top
+        y0 = top + max(0.0, (avail - y) / 2)
+        for kind, yy, text, st in ops:
+            if kind == "shaded":
+                shaded(p, mid, y0 + yy, text, st, LINE, maxw=w_in - 6, shade=GREY["shade"], shadow=GREY["shadow"])
+            elif kind == "text":
+                text_c(p, mid, y0 + yy, text, st, "#111111")
+            else:
+                divider(p, mid, y0 + yy, 40, LINE)
+        # the days in the cartouche
+        cx, cy, rx, ry = VILNA["cartouche"]
+        lines = ([(foot_title, 9.5, False)] if foot_title else []) + [(t, sz, True) for t, sz in foot_lines]
+        sts = [fit(Style(TITLE_FONT if b else TEXT_FONT, sz, b), t, rx * s * 1.4) for t, sz, b in lines]
+        tot = sum(st.size * 1.2 for st in sts)
+        yy = Y(cy) - tot / 2
+        for (t, _, _), st in zip(lines, sts):
+            yy += st.size * 1.2
+            text_c(p, X(cx), yy - st.size * 0.22, t, st, "#111111")
+        p.restore()
+    return paint
