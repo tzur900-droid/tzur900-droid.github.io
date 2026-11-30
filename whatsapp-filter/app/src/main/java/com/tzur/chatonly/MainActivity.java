@@ -81,6 +81,21 @@ public class MainActivity extends Activity {
         });
         col.addView(whatsappBtn);
 
+        TextView help = text("לא עובד? פתח בווטסאפ את הלשונית שלא נחסמה (או את הקבוצה), חזור לכאן, לחץ על הכפתור למטה והדבק את הדוח בשיחה עם Claude. הדוח כולל רק את השורה העליונה ואת סרגל הלשוניות, בלי תוכן של הודעות.", 14, Color.DKGRAY, false);
+        help.setPadding(0, dp(28), 0, dp(8));
+        col.addView(help);
+
+        Button report = button("העתקת דוח בדיקה");
+        report.setBackground(rounded(Color.rgb(84, 101, 111)));
+        report.setOnClickListener(v -> {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            String r = "גרסה " + BuildConfigVersion() + "\n" + ChatOnlyService.report();
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("דוח", r));
+            android.widget.Toast.makeText(this, "הדוח הועתק. הדבק אותו בשיחה.", android.widget.Toast.LENGTH_LONG).show();
+        });
+        col.addView(report);
+
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.WHITE);
         scroll.addView(col);
@@ -93,7 +108,13 @@ public class MainActivity extends Activity {
         boolean on = isServiceEnabled();
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
-        if (on) {
+        if (on && !ChatOnlyService.connected) {
+            status.setText("⚠️ החסימה מופעלת בהגדרות אבל לא רצה");
+            bg.setColor(Color.rgb(255, 243, 205));
+            steps.setText("אנדרואיד עצר את השירות. כבה והדלק אותו שוב בהגדרות הנגישות, "
+                    + "ובהגדרות הסוללה של \"צ'אטים בלבד\" בחר \"ללא הגבלה\".");
+            enableBtn.setVisibility(View.VISIBLE);
+        } else if (on) {
             status.setText("✅ החסימה פועלת");
             bg.setColor(Color.rgb(220, 248, 198));
             steps.setText("זהו, אפשר לסגור את האפליקציה.\n"
@@ -113,6 +134,21 @@ public class MainActivity extends Activity {
             enableBtn.setVisibility(View.VISIBLE);
         }
         status.setBackground(bg);
+    }
+
+    private String BuildConfigVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    private GradientDrawable rounded(int color) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(26));
+        bg.setColor(color);
+        return bg;
     }
 
     private boolean isServiceEnabled() {
