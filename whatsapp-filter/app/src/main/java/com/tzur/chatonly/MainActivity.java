@@ -77,7 +77,12 @@ public class MainActivity extends Activity {
         whatsappBtn.setLayoutParams(lp);
         whatsappBtn.setOnClickListener(v -> {
             Intent i = getPackageManager().getLaunchIntentForPackage("com.whatsapp");
-            if (i != null) startActivity(i);
+            if (i == null) i = getPackageManager().getLaunchIntentForPackage("com.whatsapp.w4b");
+            if (i != null) {
+                startActivity(i);
+            } else {
+                android.widget.Toast.makeText(this, "ווטסאפ לא נמצא בטלפון", android.widget.Toast.LENGTH_LONG).show();
+            }
         });
         col.addView(whatsappBtn);
 

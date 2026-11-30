@@ -30,17 +30,16 @@ public class ChatOnlyService extends AccessibilityService {
     private static final String[] COMMUNITIES_TAB = {"קהילות", "Communities"};
     private static final String[] CHATS_TAB = {"צ'אטים", "צ׳אטים", "צאטים", "Chats"};
 
-    /** Section headers seen only on the Updates tab. */
-    private static final String[] UPDATES_HEADERS = {"ערוצים", "Channels", "סטטוס", "Status"};
-    /** Seen only on the Communities tab. */
-    private static final String[] COMMUNITIES_MARKERS = {"קהילה חדשה", "New community"};
 
     /** WhatsApp screens (by class name) that may not be opened. */
     private static final String[] BLOCKED_SCREENS = {
             "status", "newsletter", "channel", "community", "group", "updates"
     };
     /** Always allowed, even if the name contains a blocked word. */
-    private static final String[] ALLOWED_SCREENS = {"registration", "privacy", "settings"};
+    private static final String[] ALLOWED_SCREENS = {
+            "registration", "privacy", "settings", "blacklist", "blocklist", "exclude",
+            "picker", "contact", "setting", "prefs"
+    };
 
     /** Text in an open chat that means it is a group. */
     private static final String[] GROUP_HINTS = {
@@ -51,12 +50,22 @@ public class ChatOnlyService extends AccessibilityService {
     private static final int MAX_NODES = 2500;
 
     private long lastActionAt = 0;
+    /** True while a settings / privacy / picker screen of WhatsApp is open: never block there. */
+    private boolean onSettingsScreen = false;
 
     // ---- report (for fixing the detection) ----
     static volatile boolean connected = false;
     private static final ArrayDeque<String> log = new ArrayDeque<>();
     private static volatile String lastScreen = "";
     private long lastDumpAt = 0;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable settledDump = () -> {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r != null && r.getPackageName() != null
+                && r.getPackageName().toString().startsWith("com.whatsapp")) {
+            lastScreen = dump(collect(r));
+        }
+    };
 
     @Override
     protected void onServiceConnected() {
@@ -81,6 +90,7 @@ public class ChatOnlyService extends AccessibilityService {
                 && event.getClassName() != null) {
             String cls = event.getClassName().toString();
             addLog("מסך: " + cls);
+            if (cls.startsWith("com.whatsapp")) onSettingsScreen = isAllowedScreen(cls);
             if (isBlockedScreen(cls)) {
                 goBack("מסך חסום " + cls);
                 return;
@@ -93,17 +103,29 @@ public class ChatOnlyService extends AccessibilityService {
 
         List<AccessibilityNodeInfo> nodes = collect(root);
 
+        // Keep a picture of the screen for the report: now and then, and once more
+        // when the screen settles, so the report always shows the last screen.
         long now = SystemClock.uptimeMillis();
         if (now - lastDumpAt > 800) {
             lastDumpAt = now;
             lastScreen = dump(nodes);
         }
+        handler.removeCallbacks(settledDump);
+        handler.postDelayed(settledDump, 1000);
 
         String why = blockedReason(nodes);
-        if (why != null) goBack(why);
+        if (why == null) return;
+        if (why.startsWith("לשונית") && tapChatsTab(nodes, why)) return;
+        goBack(why);
     }
 
     // ---------- detection ----------
+
+    private static boolean isAllowedScreen(String className) {
+        String c = className.toLowerCase(Locale.ROOT);
+        for (String ok : ALLOWED_SCREENS) if (c.contains(ok)) return true;
+        return false;
+    }
 
     private static boolean isBlockedScreen(String className) {
         if (!className.startsWith("com.whatsapp")) return false;
@@ -123,12 +145,14 @@ public class ChatOnlyService extends AccessibilityService {
                 break;
             }
         }
-        if (!chatsSelected) {
+        if (!chatsSelected && !onSettingsScreen) {
             String r = tabRules(nodes);
             if (r != null) return r;
         }
+        // A channel opens in the same screen as a chat; it has its own parts.
+        if (!onSettingsScreen && isChannelOpen(nodes)) return "ערוץ";
         // 3. An open group chat.
-        if (isInConversation(nodes) && isGroupChat(nodes)) return "צ'אט קבוצתי";
+        if (!onSettingsScreen && isInConversation(nodes) && isGroupChat(nodes)) return "צ'אט קבוצתי";
         return null;
     }
 
@@ -142,49 +166,36 @@ public class ChatOnlyService extends AccessibilityService {
         return false;
     }
 
+    /** View ids found only in a channel (seen in a report from WhatsApp). */
+    private static final String[] CHANNEL_IDS = {
+            "/follow_channel_button", "/newsletter_follow_privacy_banner",
+            "/newsletter_banner_swap_slot"
+    };
+
+    private static boolean isChannelOpen(List<AccessibilityNodeInfo> nodes) {
+        for (AccessibilityNodeInfo n : nodes) {
+            String id = n.getViewIdResourceName();
+            if (id == null) continue;
+            for (String c : CHANNEL_IDS) if (id.endsWith(c)) return true;
+            if (id.endsWith("/conversation_contact_status") && n.getText() != null) {
+                String s = n.getText().toString().toLowerCase(Locale.ROOT);
+                if (s.contains("עוקבים") || s.contains("followers") || s.contains("subscribers")) return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean startsWithAny(String s, String[] arr) {
         for (String a : arr) if (s.startsWith(a + ",") || s.startsWith(a + " ")) return true;
         return false;
     }
 
     private String tabRules(List<AccessibilityNodeInfo> nodes) {
-        // 1. A bottom tab that is marked selected.
+        // The tab bar item whose label is Updates / Communities is marked selected.
         for (AccessibilityNodeInfo n : nodes) {
             String label = tabLabel(n);
             if (label == null) continue;
             if (isSelectedTab(n)) return "לשונית נבחרת: " + label;
-        }
-
-        // 2. The tab's name shown twice (as the title at the top and in the tab bar),
-        //    or the headers that appear only on that tab.
-        int updates = 0, communities = 0;
-        boolean updatesHeader = false, channelsHeader = false, communityMarker = false;
-        boolean inConversation = false;
-        for (AccessibilityNodeInfo n : nodes) {
-            String t = exact(n);
-            CharSequence txt = n.isVisibleToUser() ? n.getText() : null;
-            if (txt != null) {
-                String tt = txt.toString().trim();
-                if (in(tt, UPDATES_TAB)) updates++;
-                if (in(tt, COMMUNITIES_TAB)) communities++;
-            }
-            if (t != null) {
-                if (t.equals("סטטוס") || t.equals("Status")) updatesHeader = true;
-                if (t.equals("ערוצים") || t.equals("Channels")) channelsHeader = true;
-                if (in(t, COMMUNITIES_MARKERS)) communityMarker = true;
-            }
-            String id = n.getViewIdResourceName();
-            if (id != null && (id.endsWith("/conversation_contact_name")
-                    || id.endsWith("/conversation_contact_status")
-                    || id.endsWith("/entry"))) {
-                inConversation = true;
-            }
-        }
-        if (!inConversation) {
-            if (updates >= 2) return "כותרת עדכונים";
-            if (communities >= 2) return "כותרת קהילות";
-            if (updatesHeader && channelsHeader) return "סטטוס + ערוצים על המסך";
-            if (communityMarker) return "קהילה חדשה על המסך";
         }
         return null;
     }
@@ -193,9 +204,8 @@ public class ChatOnlyService extends AccessibilityService {
     private static String tabLabel(AccessibilityNodeInfo n) {
         String t = exact(n);
         if (t != null && (in(t, UPDATES_TAB) || in(t, COMMUNITIES_TAB))) return t;
-        CharSequence d = n.getContentDescription();
-        if (d != null) {
-            String s = d.toString().trim();
+        String s = norm(n.getContentDescription());
+        if (s != null) {
             for (String l : concat(UPDATES_TAB, COMMUNITIES_TAB)) {
                 if (s.equals(l) || s.startsWith(l + ",") || s.startsWith(l + " ")) return l;
             }
@@ -226,9 +236,8 @@ public class ChatOnlyService extends AccessibilityService {
     private static boolean isGroupChat(List<AccessibilityNodeInfo> nodes) {
         for (AccessibilityNodeInfo n : nodes) {
             String id = n.getViewIdResourceName();
-            CharSequence t = n.getText();
-            if (t == null) continue;
-            String s = t.toString();
+            String s = norm(n.getText());
+            if (s == null) continue;
             String lower = s.toLowerCase(Locale.ROOT);
             for (String h : GROUP_HINTS) if (lower.contains(h.toLowerCase(Locale.ROOT))) return true;
             if (id != null && id.endsWith("/conversation_contact_status")) {
@@ -257,12 +266,20 @@ public class ChatOnlyService extends AccessibilityService {
         return out;
     }
 
+    /** WhatsApp puts invisible direction marks (U+200F etc.) around its texts; remove them. */
+    static String norm(CharSequence cs) {
+        if (cs == null) return null;
+        return cs.toString()
+                .replaceAll("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]", "")
+                .trim();
+    }
+
     private static String exact(AccessibilityNodeInfo n) {
         if (!n.isVisibleToUser()) return null;
-        CharSequence t = n.getText();
-        if (t != null && t.length() > 0) return t.toString().trim();
-        CharSequence d = n.getContentDescription();
-        if (d != null && d.length() > 0) return d.toString().trim();
+        String t = norm(n.getText());
+        if (t != null && t.length() > 0) return t;
+        String d = norm(n.getContentDescription());
+        if (d != null && d.length() > 0) return d;
         return null;
     }
 
@@ -276,6 +293,25 @@ public class ChatOnlyService extends AccessibilityService {
         System.arraycopy(a, 0, r, 0, a.length);
         System.arraycopy(b, 0, r, a.length, b.length);
         return r;
+    }
+
+    private boolean tapChatsTab(List<AccessibilityNodeInfo> nodes, String why) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastActionAt < MIN_GAP_MS) return true;
+        for (AccessibilityNodeInfo n : nodes) {
+            String t = exact(n);
+            if (t == null || !in(t, CHATS_TAB)) continue;
+            AccessibilityNodeInfo cur = n;
+            for (int i = 0; i < 5 && cur != null; i++) {
+                if (cur.isClickable() && cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    lastActionAt = now;
+                    addLog("חסימה: " + why + " (מעבר לצ'אטים)");
+                    return true;
+                }
+                cur = cur.getParent();
+            }
+        }
+        return false;
     }
 
     private void goBack(String why) {
@@ -308,7 +344,7 @@ public class ChatOnlyService extends AccessibilityService {
             String id = n.getViewIdResourceName();
             CharSequence t = n.getText();
             CharSequence d = n.getContentDescription();
-            if (!edge && id == null) continue;
+            if (!edge) continue;
             if (t == null && d == null && id == null) continue;
             sb.append(cls(n));
             if (id != null) sb.append(" id=").append(id.replace("com.whatsapp:id/", ""));
@@ -318,7 +354,7 @@ public class ChatOnlyService extends AccessibilityService {
             if (n.isChecked()) sb.append(" CHECKED");
             CharSequence st = android.os.Build.VERSION.SDK_INT >= 30 ? n.getStateDescription() : null;
             if (st != null) sb.append(" state=\"").append(cut(st)).append('"');
-            sb.append(edge ? "" : " (mid)").append('\n');
+            sb.append('\n');
             if (++count > 120) break;
         }
         return sb.toString();
