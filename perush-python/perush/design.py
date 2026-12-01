@@ -1277,45 +1277,61 @@ def scroll_tree(p, x, y, heading, length, curl, depth, colour, fill, w=0.6, turn
         _leaf(p, q.x(), q.y(), length * 0.1, hb - curl * 35, colour, w * 0.8, fill, bend=-curl)
 
 
-def volute(p, cx, cy, r, sense, a0, colour, fill, w=0.5):
+def _blend(c1, c2, t):
+    a, b = QColor(c1), QColor(c2)
+    return QColor(round(a.red() + (b.red() - a.red()) * t), round(a.green() + (b.green() - a.green()) * t),
+                  round(a.blue() + (b.blue() - a.blue()) * t)).name()
+
+
+def volute(p, cx, cy, r, sense, a0, colour, fill, w=0.5, full=None):
     """a volute filling the circle (cx, cy, r): a spiral from its rim in, sense 1 or -1,
-    starting at angle a0 (radians); leaves along its outer turn, a rosette in its eye. ->
-    the point on the rim where it starts."""
-    m = 80
-    turns = 1.7
+    starting at angle a0 (radians), its stem thicker at the rim; full acanthus leaves along
+    its outer turns, lobed, one over the next, and small curls between; a rosette in its
+    eye. -> the point on the rim where it starts."""
+    full = full or fill
+    m = 110
+    turns = 2.0
     pts = []
     for q in range(m + 1):
         t = q / m
         ang = a0 + sense * t * turns * 2 * math.pi
-        rr = r * (1 - 0.8 * t)
+        rr = r * (1 - 0.82 * t ** 0.85)
         pts.append(QPointF(cx + rr * math.cos(ang), cy + rr * math.sin(ang)))
-    path = QPainterPath(pts[0])
-    for q in pts[1:]:
-        path.lineTo(q)
-    p.setPen(pen(colour, w * (1.0 + r / 30)))
-    p.setBrush(Qt.NoBrush)
-    p.drawPath(path)
-    nl = max(2, int(r / 5))
+    # the leaves first, so that the spiral's line lies over their roots
+    nl = max(3, int(r / 2.6))
     for j in range(nl):
-        frac = 0.06 + 0.5 * j / nl
+        frac = 0.03 + 0.62 * j / nl
         i = int(frac * m)
-        q0, q1 = pts[i], pts[i + 2]
+        q0, q1 = pts[i], pts[min(m, i + 2)]
         tang = math.degrees(math.atan2(q1.y() - q0.y(), q1.x() - q0.x()))
-        _leaf(p, q0.x(), q0.y(), r * (0.55 - 0.35 * j / nl), tang - sense * 30, colour, w * 0.75, fill, bend=-sense)
+        size = r * (0.8 - 0.5 * j / nl)
+        acanthus_lobed(p, q0.x(), q0.y(), size, tang - sense * 38, colour, w * 0.7, full,
+                       lobes=4 if size > 6 else 3, curl=sense)
+    for seg, wd in ((pts[:m // 3 + 1], 1.5), (pts[m // 3:2 * m // 3 + 1], 1.1), (pts[2 * m // 3:], 0.8)):
+        path = QPainterPath(seg[0])
+        for q in seg[1:]:
+            path.lineTo(q)
+        p.setPen(pen(colour, w * wd * (1.0 + r / 25)))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
+    # small curls in the hollow of the spiral
+    if r > 7:
+        q = pts[int(0.45 * m)]
+        scroll(p, (q.x() + cx) / 2, (q.y() + cy) / 2, r * 0.13, colour, w * 0.6, -sense)
     e = pts[-1]
-    rr = max(0.9, min(2.0, r * 0.09))
+    rr = max(0.9, min(2.2, r * 0.1))
     p.setPen(pen(colour, w * 0.7))
     p.setBrush(QBrush(QColor(fill)))
-    for a in range(5):
-        ang = 2 * math.pi * a / 5
-        p.drawEllipse(QPointF(e.x() + math.cos(ang) * rr * 1.2, e.y() + math.sin(ang) * rr * 1.2), rr, rr)
+    for a in range(6):
+        ang = 2 * math.pi * a / 6
+        p.drawEllipse(QPointF(e.x() + math.cos(ang) * rr * 1.25, e.y() + math.sin(ang) * rr * 1.25), rr, rr)
     p.setBrush(QBrush(QColor(colour)))
     p.drawEllipse(e, rr * 0.6, rr * 0.6)
     p.setBrush(Qt.NoBrush)
     return pts[0]
 
 
-def scroll_fill(p, region, colour, fill, seed=1, rmax=20.0, rmin=3.6, gap=0.9):
+def scroll_fill(p, region, colour, fill, seed=1, rmax=18.0, rmin=2.6, gap=0.2, tint=None):
     """the area region (a QPainterPath) filled close with volutes of many sizes, the great
     first and the small in the spaces between, all joined by stems into one ornament (each
     to its nearest, as a tree): scrollwork, as stamped on a binding."""
@@ -1371,7 +1387,8 @@ def scroll_fill(p, region, colour, fill, seed=1, rmax=20.0, rmin=3.6, gap=0.9):
     rims = {}
     for i, (x, y, r) in enumerate(circles):
         sense = 1 if (int(x / 9) + int(y / 9)) % 2 else -1
-        rims[i] = volute(p, x, y, r, sense, start.get(i, 0.0), colour, fill)
+        rims[i] = volute(p, x, y, r, sense, start.get(i, 0.0), colour, fill,
+                         full=_blend(fill, colour, 0.28) if tint is None else tint)
     p.setPen(pen(colour, 0.85))
     p.setBrush(Qt.NoBrush)
     for i, j in edges:
@@ -1388,8 +1405,11 @@ def scroll_fill(p, region, colour, fill, seed=1, rmax=20.0, rmin=3.6, gap=0.9):
         path.cubicTo(c1, c2, b)
         p.drawPath(path)
         L = math.hypot(dx, dy)
-        if L > 8:
-            _leaf(p, mx, my, min(7.0, L * 0.4), math.degrees(math.atan2(dy, dx)) + 35, colour, 0.4, fill, bend=1)
+        if L > 6:
+            ang = math.degrees(math.atan2(dy, dx))
+            for f in (1, -1):
+                acanthus_lobed(p, mx, my, min(8.0, L * 0.45), ang + f * 40, colour, 0.35, _blend(fill, colour, 0.28),
+                               lobes=3, curl=f)
 
 
 def arabesque_column(p, r, colour, line, fill):
