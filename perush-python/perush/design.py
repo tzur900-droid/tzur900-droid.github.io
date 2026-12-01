@@ -1118,7 +1118,8 @@ PALETTES = {
 
 
 def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת", "עתיך", "חוסן"), ("ישועות", "חכמת", "ודעת")),
-              feet=(("זרעים", "מועד", "נשים"), ("נזיקין", "קדשים", "טהרות")), margin=24.0, dedication=(), ornament=False):
+              feet=(("זרעים", "מועד", "נשים"), ("נזיקין", "קדשים", "טהרות")), margin=24.0, dedication=(), ornament=False,
+              pattern=False):
     """The gate of the Oz Vehadar Shas, w by h points from (0, 0): a frame of filigree, a
     great round arch, pillars on both sides with the words of the verse at the head, a
     vine down them and the sedarim at the foot, and a little gate of twisted columns and
@@ -1167,6 +1168,37 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
         p.setBrush(QBrush(QColor(pal["paper"])))
         p.setPen(pen(line, 0.8))
         p.drawPath(inner)
+        if pattern:
+            # the opening filled with an ornament close and in order: a lattice of circles,
+            # one on each point of a square grid and one in the middle of each square, their
+            # crossings making four-petalled flowers, a rosette in each
+            p.save()
+            p.setClipPath(inner)
+            ir = inner.boundingRect()
+            c = 15.0
+            rr = c / 2 * math.sqrt(2) / 1.0 * 0.72
+            p.setPen(pen(leaf, 0.45))
+            p.setBrush(Qt.NoBrush)
+            ny, nx = int(ir.height() / c) + 3, int(ir.width() / c) + 3
+            x_0 = mid - (nx // 2) * c
+            for j in range(-1, ny):
+                for i in range(-1, nx):
+                    for dx, dy in ((0.0, 0.0), (0.5, 0.5)):
+                        cx, cy = x_0 + (i + dx) * c, ir.top() + (j + dy) * c
+                        p.drawEllipse(QPointF(cx, cy), rr, rr)
+            p.setPen(pen(line, 0.35))
+            for j in range(-1, ny):
+                for i in range(-1, nx):
+                    cx, cy = x_0 + (i + 0.5) * c, ir.top() + j * c
+                    for ax, ay in ((cx, cy), (cx - c * 0.5, cy + c * 0.5)):
+                        p.setBrush(QBrush(QColor(leaf)))
+                        p.drawEllipse(QPointF(ax, ay), 0.9, 0.9)
+                        p.setBrush(Qt.NoBrush)
+                        p.drawEllipse(QPointF(ax, ay), 2.1, 2.1)
+            p.restore()
+            p.setBrush(Qt.NoBrush)
+            p.setPen(pen(line, 0.8))
+            p.drawPath(inner)
         p.setBrush(Qt.NoBrush)
         p.setPen(pen(line, 1.0))
         p.drawPath(outer)
@@ -1293,9 +1325,10 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
             oy1, oy2 = y0 + y + 18, bot - 6
             rr = min((oy2 - oy1) / 2, w_in * 0.3)
             cy = (oy1 + oy2) / 2
-            p.setBrush(Qt.NoBrush)
+            p.setBrush(QBrush(QColor(pal["paper"])) if pattern else Qt.NoBrush)
             p.setPen(pen(line, 0.9))
             p.drawEllipse(QPointF(mid, cy), rr, rr)
+            p.setBrush(Qt.NoBrush)
             p.setPen(pen(pal["leaf"], 0.5))
             p.drawEllipse(QPointF(mid, cy), rr - 4, rr - 4)
             p.drawEllipse(QPointF(mid, cy), rr - 13, rr - 13)
@@ -1306,7 +1339,20 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
             rosette(p, mid, cy, rr - 19, pal["leaf"], 0.6, 16)
             rosette(p, mid, cy, (rr - 19) * 0.45, line, 0.5, 8)
             for f in (1, -1):
-                fleuron(p, mid - f * (rr + 16), cy, 13, pal["leaf"], 0.6, f * -90)
+                if not pattern:
+                    fleuron(p, mid - f * (rr + 16), cy, 13, pal["leaf"], 0.6, f * -90)
+        if pattern and ops:
+            # the words on a plain panel, framed twice, the ornament round it
+            first = ops[0]
+            ptop = y0 + first[1] - (first[3].size if first[3] else 20) * 0.95 - 10
+            pbot = y0 + y + 14
+            panel = QRectF(mid - w_in / 2 - 4, ptop, w_in + 8, pbot - ptop)
+            p.setPen(pen(line, 0.9))
+            p.setBrush(QBrush(QColor(pal["paper"])))
+            p.drawRoundedRect(panel, 10, 10)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(pen(line, 0.4))
+            p.drawRoundedRect(panel.adjusted(3, 3, -3, -3), 8, 8)
         for kind, yy, text, st in ops:
             if kind == "shaded":
                 shaded(p, mid, y0 + yy, text, st, line, maxw=w_in - 10, shade=pal["shade"], shadow=pal["shadow"])
@@ -1327,7 +1373,7 @@ def gate_cover(trim, pages, items, spine_lines, masechtot, volume, pal, bleed=3.
     sw = spine_width(pages, leaf) * PT_PER_MM
     b = bleed * PT_PER_MM
     W, H = 2 * tw + sw + 2 * b, th + 2 * b
-    front = gate_page(tw, th, items, "", [(volume, 22)], pal, margin=20.0, ornament=True)
+    front = gate_page(tw, th, items, "", [(volume, 22)], pal, margin=20.0, ornament=True, pattern=True)
 
     def paint(p):
         p.save()
