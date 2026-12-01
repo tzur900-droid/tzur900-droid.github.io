@@ -1223,6 +1223,189 @@ def rinceau_row(p, x0, x1, y, period, colour, w=0.5, fill=None, skip_first=False
         k += 1
 
 
+def scroll_tree(p, x, y, heading, length, curl, depth, colour, fill, w=0.6, turn=2.1):
+    """a scroll that grows from (x, y) toward heading (degrees, 0 = right, 90 = down) and
+    curls into a volute (to the right of its way for curl 1, to the left for -1), length
+    points long; from it, while depth lasts, smaller scrolls branch off and curl the other
+    way, each with a sheath of leaves where it branches; leaves along each scroll's outer
+    side and a rosette in its eye. All one ornament, joined (as the scrolls stamped on a
+    binding)."""
+    n = 140
+    pts, angs = [QPointF(x, y)], []
+    h0 = math.radians(heading)
+    ds = length / n
+    for k in range(1, n + 1):
+        t = k / n
+        h = h0 + curl * turn * math.pi * t ** 1.7
+        q = pts[-1]
+        pts.append(QPointF(q.x() + ds * math.cos(h), q.y() + ds * math.sin(h)))
+        angs.append(h)
+    path = QPainterPath(pts[0])
+    for q in pts[1:]:
+        path.lineTo(q)
+    p.setPen(pen(colour, w * (1.0 + 0.35 * depth)))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(path)
+    # leaves on the outer side, pointing on along the scroll, smaller toward the eye
+    side = -curl
+    for frac in (0.18, 0.36, 0.52, 0.66, 0.78, 0.88):
+        i = int(frac * n)
+        q, h = pts[i], angs[i - 1]
+        s = min(13.0, length * 0.2) * (1.05 - frac * 0.6)
+        _leaf(p, q.x(), q.y(), s, math.degrees(h) + side * 32, colour, w * 0.8, fill, bend=-side)
+    # the eye: a rosette
+    e = pts[-1]
+    rr = min(2.0, max(1.1, length * 0.018))
+    p.setPen(pen(colour, w * 0.7))
+    p.setBrush(QBrush(QColor(fill)))
+    for a in range(6):
+        ang = 2 * math.pi * a / 6
+        p.drawEllipse(QPointF(e.x() + math.cos(ang) * rr * 1.3, e.y() + math.sin(ang) * rr * 1.3), rr, rr)
+    p.setBrush(QBrush(QColor(colour)))
+    p.drawEllipse(e, rr * 0.7, rr * 0.7)
+    p.setBrush(Qt.NoBrush)
+    if depth <= 0:
+        return
+    # the branches: from the inner side, curling the other way
+    for frac, scale in ((0.22, 0.62), (0.44, 0.48), (0.64, 0.34)):
+        i = int(frac * n)
+        q, h = pts[i], angs[i - 1]
+        hb = math.degrees(h) + curl * 48
+        # a sheath of two leaves where the branch leaves
+        _leaf(p, q.x(), q.y(), length * 0.12, hb + curl * 20, colour, w * 0.8, fill, bend=curl)
+        scroll_tree(p, q.x(), q.y(), hb, length * scale, -curl, depth - 1, colour, fill, w, turn)
+        _leaf(p, q.x(), q.y(), length * 0.1, hb - curl * 35, colour, w * 0.8, fill, bend=-curl)
+
+
+def volute(p, cx, cy, r, sense, a0, colour, fill, w=0.5):
+    """a volute filling the circle (cx, cy, r): a spiral from its rim in, sense 1 or -1,
+    starting at angle a0 (radians); leaves along its outer turn, a rosette in its eye. ->
+    the point on the rim where it starts."""
+    m = 80
+    turns = 1.7
+    pts = []
+    for q in range(m + 1):
+        t = q / m
+        ang = a0 + sense * t * turns * 2 * math.pi
+        rr = r * (1 - 0.8 * t)
+        pts.append(QPointF(cx + rr * math.cos(ang), cy + rr * math.sin(ang)))
+    path = QPainterPath(pts[0])
+    for q in pts[1:]:
+        path.lineTo(q)
+    p.setPen(pen(colour, w * (1.0 + r / 30)))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(path)
+    nl = max(2, int(r / 5))
+    for j in range(nl):
+        frac = 0.06 + 0.5 * j / nl
+        i = int(frac * m)
+        q0, q1 = pts[i], pts[i + 2]
+        tang = math.degrees(math.atan2(q1.y() - q0.y(), q1.x() - q0.x()))
+        _leaf(p, q0.x(), q0.y(), r * (0.55 - 0.35 * j / nl), tang - sense * 30, colour, w * 0.75, fill, bend=-sense)
+    e = pts[-1]
+    rr = max(0.9, min(2.0, r * 0.09))
+    p.setPen(pen(colour, w * 0.7))
+    p.setBrush(QBrush(QColor(fill)))
+    for a in range(5):
+        ang = 2 * math.pi * a / 5
+        p.drawEllipse(QPointF(e.x() + math.cos(ang) * rr * 1.2, e.y() + math.sin(ang) * rr * 1.2), rr, rr)
+    p.setBrush(QBrush(QColor(colour)))
+    p.drawEllipse(e, rr * 0.6, rr * 0.6)
+    p.setBrush(Qt.NoBrush)
+    return pts[0]
+
+
+def scroll_fill(p, region, colour, fill, seed=1, rmax=20.0, rmin=3.6, gap=0.9):
+    """the area region (a QPainterPath) filled close with volutes of many sizes, the great
+    first and the small in the spaces between, all joined by stems into one ornament (each
+    to its nearest, as a tree): scrollwork, as stamped on a binding."""
+    import random
+    rnd = random.Random(seed)
+    box = region.boundingRect()
+    circles = []
+
+    def fits(x, y, r):
+        for k in range(12):
+            a = 2 * math.pi * k / 12
+            if not region.contains(QPointF(x + r * math.cos(a), y + r * math.sin(a))):
+                return False
+        if not region.contains(QPointF(x, y)):
+            return False
+        return all(math.hypot(x - cx, y - cy) >= r + cr + gap for cx, cy, cr in circles)
+    r = rmax
+    while r >= rmin:
+        step = max(2.0, r * 0.35)
+        pts = [(box.left() + i * step, box.top() + j * step) for i in range(int(box.width() / step) + 1)
+               for j in range(int(box.height() / step) + 1)]
+        rnd.shuffle(pts)
+        for x, y in pts:
+            if fits(x, y, r):
+                circles.append((x, y, r))
+        r *= 0.82
+    if not circles:
+        return
+    # the stems: each volute joined to the nearest one already joined (a tree from the
+    # greatest)
+    order = sorted(range(len(circles)), key=lambda i: -circles[i][2])
+    joined = [order[0]]
+    edges = []
+    rest = set(order[1:])
+    while rest:
+        best = None
+        for i in rest:
+            for j in joined:
+                d = math.hypot(circles[i][0] - circles[j][0], circles[i][1] - circles[j][1]) - circles[i][2] - circles[j][2]
+                if best is None or d < best[0]:
+                    best = (d, i, j)
+        _, i, j = best
+        edges.append((i, j))
+        joined.append(i)
+        rest.discard(i)
+    # each volute starts on its rim toward the one it is joined to
+    start = {}
+    for i, j in edges:
+        start.setdefault(i, math.atan2(circles[j][1] - circles[i][1], circles[j][0] - circles[i][0]))
+    for i, j in edges:
+        a = math.atan2(circles[i][1] - circles[j][1], circles[i][0] - circles[j][0])
+        start.setdefault(j, a)
+    rims = {}
+    for i, (x, y, r) in enumerate(circles):
+        sense = 1 if (int(x / 9) + int(y / 9)) % 2 else -1
+        rims[i] = volute(p, x, y, r, sense, start.get(i, 0.0), colour, fill)
+    p.setPen(pen(colour, 0.85))
+    p.setBrush(Qt.NoBrush)
+    for i, j in edges:
+        a, b = rims[i], QPointF(circles[j][0] + circles[j][2] * math.cos(math.atan2(circles[i][1] - circles[j][1], circles[i][0] - circles[j][0])),
+                                circles[j][1] + circles[j][2] * math.sin(math.atan2(circles[i][1] - circles[j][1], circles[i][0] - circles[j][0])))
+        mx, my = (a.x() + b.x()) / 2, (a.y() + b.y()) / 2
+        dx, dy = b.x() - a.x(), b.y() - a.y()
+        if math.hypot(dx, dy) > 60 or not region.contains(QPointF(mx, my)):
+            # (not across a space the ornament has no room in)
+            continue
+        c1 = QPointF(a.x() + dx * 0.25 - dy * 0.25, a.y() + dy * 0.25 + dx * 0.25)
+        c2 = QPointF(a.x() + dx * 0.75 + dy * 0.25, a.y() + dy * 0.75 - dx * 0.25)
+        path = QPainterPath(a)
+        path.cubicTo(c1, c2, b)
+        p.drawPath(path)
+        L = math.hypot(dx, dy)
+        if L > 8:
+            _leaf(p, mx, my, min(7.0, L * 0.4), math.degrees(math.atan2(dy, dx)) + 35, colour, 0.4, fill, bend=1)
+
+
+def mirrored(p, mid, draw):
+    """draw(), and draw() again mirrored about the line x = mid."""
+    from PySide6.QtGui import QTransform
+    draw()
+    p.save()
+    t = QTransform()
+    t.translate(mid, 0)
+    t.scale(-1, 1)
+    t.translate(-mid, 0)
+    p.setTransform(t, True)
+    draw()
+    p.restore()
+
+
 def rinceau(p, r, colour=GREY_LEAF, tint=GREY_TINT, row=34.0):
     """the area r filled with rows of scrolling vines, close and in order, the left half the
     right one mirrored (as the scrolls stamped on a leather binding)."""
@@ -1350,7 +1533,7 @@ PALETTES = {
 
 def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת", "עתיך", "חוסן"), ("ישועות", "חכמת", "ודעת")),
               feet=(("זרעים", "מועד", "נשים"), ("נזיקין", "קדשים", "טהרות")), margin=24.0, dedication=(), ornament=False,
-              pattern=False):
+              pattern=False, medallion=True):
     """The gate of the Oz Vehadar Shas, w by h points from (0, 0): a frame of filigree, a
     great round arch, pillars on both sides with the words of the verse at the head, a
     vine down them and the sedarim at the foot, and a little gate of twisted columns and
@@ -1366,7 +1549,8 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
         O = QRectF(m, m, w - 2 * m, h - 2 * m)
         I = O.adjusted(7, 7, -7, -7)
         if pattern:
-            rinceau(p, I, leaf, tint, row=36)
+            # a plain ground; the scrolls are drawn on it once the pillars are known (below)
+            p.fillRect(I, QColor(tint))
         else:
             filigree(p, I, leaf, tint, seed=7, cell=22)
         p.setPen(pen(line, 1.6))
@@ -1383,6 +1567,36 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
         rx = (ax2 - ax1) / 2
         spring = I.top() + 22 + rx
         band = 13.0
+        if pattern:
+            # the great scrolls, one ornament to each corner, the left and the right alike:
+            # up the side beside the pillar and curling into the corner over the arch, and at
+            # the foot from beside the little gate curling out between it and the feet
+            p.save()
+            p.setClipRect(I, Qt.IntersectClip)
+            gx1_ = mid - 66.0
+
+            # the ground left free by the arch, the pillars and the little gate, on the left
+            # half; filled close with scrollwork and mirrored to the right
+            free = QPainterPath()
+            free.addRect(QRectF(I.left(), I.top(), mid - I.left(), I.height()))
+            arch_ = QPainterPath()
+            arch_.moveTo(ax1, panel_bot)
+            arch_.lineTo(ax1, spring)
+            arch_.arcTo(QRectF(ax1, spring - rx, 2 * rx, 2 * rx), 180, -180)
+            arch_.lineTo(ax2, panel_bot)
+            arch_.closeSubpath()
+            free = free.subtracted(arch_)
+            cols = QPainterPath()
+            cols.addRect(QRectF(I.left(), spring - 12, pil + 4, I.bottom() - spring + 12))
+            free = free.subtracted(cols)
+            gate_ = QPainterPath()
+            gate_.addRect(QRectF(gx1_ - 2, panel_bot + 2, mid - gx1_ + 2, I.bottom() - panel_bot))
+            free = free.subtracted(gate_)
+
+            def corners():
+                scroll_fill(p, free, leaf, pal["paper"], seed=5)
+            mirrored(p, mid, corners)
+            p.restore()
         outer = QPainterPath()
         outer.moveTo(ax1, panel_bot)
         outer.lineTo(ax1, spring)
@@ -1563,22 +1777,23 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
             oy1, oy2 = y0 + y + 18, bot - 6
             rr = min((oy2 - oy1) / 2, w_in * 0.3)
             cy = (oy1 + oy2) / 2
-            p.setBrush(QBrush(QColor(pal["paper"])) if pattern is True else Qt.NoBrush)
-            p.setPen(pen(line, 0.9))
-            p.drawEllipse(QPointF(mid, cy), rr, rr)
-            p.setBrush(Qt.NoBrush)
-            p.setPen(pen(pal["leaf"], 0.5))
-            p.drawEllipse(QPointF(mid, cy), rr - 4, rr - 4)
-            p.drawEllipse(QPointF(mid, cy), rr - 13, rr - 13)
-            n = max(8, int(2 * math.pi * (rr - 8.5) / 8))
-            for k in range(n):
-                a = 2 * math.pi * k / n
-                p.drawEllipse(QPointF(mid + math.cos(a) * (rr - 8.5), cy + math.sin(a) * (rr - 8.5)), 1.6, 1.6)
-            rosette(p, mid, cy, rr - 19, pal["leaf"], 0.6, 16)
-            rosette(p, mid, cy, (rr - 19) * 0.45, line, 0.5, 8)
-            for f in (1, -1):
-                if pattern is not True:
-                    fleuron(p, mid - f * (rr + 16), cy, 13, pal["leaf"], 0.6, f * -90)
+            if medallion:
+                p.setBrush(QBrush(QColor(pal["paper"])) if pattern is True else Qt.NoBrush)
+                p.setPen(pen(line, 0.9))
+                p.drawEllipse(QPointF(mid, cy), rr, rr)
+                p.setBrush(Qt.NoBrush)
+                p.setPen(pen(pal["leaf"], 0.5))
+                p.drawEllipse(QPointF(mid, cy), rr - 4, rr - 4)
+                p.drawEllipse(QPointF(mid, cy), rr - 13, rr - 13)
+                n = max(8, int(2 * math.pi * (rr - 8.5) / 8))
+                for k in range(n):
+                    a = 2 * math.pi * k / n
+                    p.drawEllipse(QPointF(mid + math.cos(a) * (rr - 8.5), cy + math.sin(a) * (rr - 8.5)), 1.6, 1.6)
+                rosette(p, mid, cy, rr - 19, pal["leaf"], 0.6, 16)
+                rosette(p, mid, cy, (rr - 19) * 0.45, line, 0.5, 8)
+                for f in (1, -1):
+                    if pattern is not True:
+                        fleuron(p, mid - f * (rr + 16), cy, 13, pal["leaf"], 0.6, f * -90)
         if pattern is True and ops:
             # the words on a plain panel, framed twice, the ornament round it
             first = ops[0]
@@ -1611,7 +1826,8 @@ def gate_cover(trim, pages, items, spine_lines, masechtot, volume, pal, bleed=3.
     sw = spine_width(pages, leaf) * PT_PER_MM
     b = bleed * PT_PER_MM
     W, H = 2 * tw + sw + 2 * b, th + 2 * b
-    front = gate_page(tw, th, items, "", [(volume, 22)], pal, margin=20.0, ornament=True, pattern="ground")
+    front = gate_page(tw, th, items, "", [(volume, 22)], pal, margin=20.0, ornament=True, pattern="ground",
+                      medallion=False)
 
     def paint(p):
         p.save()
@@ -1689,6 +1905,7 @@ def gate_spine(p, x0, y0, w, h, spine_lines, masechtot, volume, pal):
     p.setPen(pen(line, 0.9))
     p.drawRoundedRect(vb, 8, 8)
     p.setBrush(Qt.NoBrush)
-    st = fit(Style(TITLE_FONT, 12, True), volume, inner - 6)
-    text_c(p, mid, vb.center().y() + 4, volume, st, ink)
+    # (the volume's letter large, as the user asked: as much as the box holds)
+    st = fit(Style(TITLE_FONT, 30, True), volume, inner - 8)
+    text_c(p, mid, vb.center().y() + st.size * 0.36, volume, st, ink)
     PAPER[0] = "white"
