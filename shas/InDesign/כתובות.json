@@ -111,32 +111,32 @@
 {
 "day": 149,
 "rosh_page": "סד",
-"rif_page": "קכז"
+"rif_page": "קכח"
 },
 {
 "day": 150,
 "rosh_page": "סז",
-"rif_page": "קלד"
+"rif_page": "קלה"
 },
 {
 "day": 151,
 "rosh_page": "ע",
-"rif_page": "קמא"
+"rif_page": "קמב"
 },
 {
 "day": 152,
 "rosh_page": "עג",
-"rif_page": "קמח"
+"rif_page": "קמט"
 },
 {
 "day": 153,
 "rosh_page": "עז",
-"rif_page": "קנה"
+"rif_page": "קנו"
 },
 {
 "day": 154,
 "rosh_page": "פא",
-"rif_page": "קסב"
+"rif_page": "קסג"
 }
 ],
 "rosh": [
@@ -63820,6 +63820,6 @@
 ],
 "pages_now": {
 "rosh": 84,
-"rif": 168
+"rif": 169
 }
 }
