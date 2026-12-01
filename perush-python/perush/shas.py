@@ -3521,7 +3521,9 @@ class Book:
         # (for checking, in Rashi's script bold, as the user asked: RASHI_SCRIPT=0 for the square)
         # (semi-bold, between the regular and the bold: plainly apart from the dibbur's bold,
         # as the user chose)
-        rashi = Style("Noto Rashi Hebrew SemiBold", st.size) if os.environ.get("RASHI_SCRIPT", "1") == "1" \
+        # (in Mekorot Rashi Bold, the font the user gave for it; its letters a tenth taller
+        # than the Noto Rashi it replaces, so a tenth smaller, as high as the text's)
+        rashi = Style("Mekorot-Rashi", st.size * 0.9, True) if os.environ.get("RASHI_SCRIPT", "1") == "1" \
             else Style("Frank Ruhl Libre Medium", st.size)
         clab = Style(RIF_FONT, st.size * 1.6, True)
         out = []
