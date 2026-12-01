@@ -1016,6 +1016,69 @@ def filigree(p, r, colour=GREY_LEAF, tint=GREY_TINT, seed=1, cell=30.0):
     p.restore()
 
 
+def damask(p, r, colour=GREY_LEAF, tint=GREY_TINT, cell=16.0):
+    """the area r filled with a light ground and an ornament close and in order, the same on
+    both sides of the page's middle: an ogee lattice of waved lines crossing each other, a
+    four-petalled flower in every cell of it and a little bud where its lines cross."""
+    from PySide6.QtGui import QTransform
+    p.save()
+    p.setClipRect(r, Qt.IntersectClip)
+    p.fillRect(r, QColor(tint))
+    mid = r.center().x()
+    w, h = cell, cell * 1.35
+    n = int(r.width() / 2 / w) + 2
+    rows = int(r.height() / h) + 3
+    p.setPen(pen(colour, 0.45))
+    p.setBrush(Qt.NoBrush)
+    for i in range(-n, n + 1):
+        c = mid + i * w
+        for sign in (1, -1):
+            path = QPainterPath()
+            steps = rows * 12
+            for k in range(steps + 1):
+                y = r.top() - h + k * h / 12
+                x = c + sign * (w / 2) * math.sin(math.pi * (y - r.top()) / h)
+                if k:
+                    path.lineTo(x, y)
+                else:
+                    path.moveTo(x, y)
+            p.drawPath(path)
+
+    def flower(x, y, s):
+        p.setPen(pen(colour, 0.4))
+        p.setBrush(QBrush(QColor(PAPER[0])))
+        for a in (0, 90, 180, 270):
+            leaf = QPainterPath()
+            leaf.moveTo(0, 0)
+            leaf.cubicTo(QPointF(-s * 0.45, -s * 0.45), QPointF(-s * 0.25, -s), QPointF(0, -s))
+            leaf.cubicTo(QPointF(s * 0.25, -s), QPointF(s * 0.45, -s * 0.45), QPointF(0, 0))
+            t = QTransform()
+            t.translate(x, y)
+            t.rotate(a + 45)
+            p.drawPath(t.map(leaf))
+        p.setBrush(QBrush(QColor(colour)))
+        p.drawEllipse(QPointF(x, y), s * 0.18, s * 0.18)
+        p.setBrush(Qt.NoBrush)
+    for i in range(-n, n + 1):
+        c = mid + i * w
+        for j in range(-1, rows):
+            # in the cells: a flower; where the lines cross: a little bud
+            flower(c, r.top() + (j + 0.5) * h, w * 0.26)
+            p.setPen(pen(colour, 0.4))
+            p.setBrush(QBrush(QColor(colour)))
+            p.drawEllipse(QPointF(c, r.top() + j * h), 0.9, 0.9)
+            p.setBrush(Qt.NoBrush)
+            bx, by = c + w / 2, r.top() + j * h
+            for f in (-1, 1):
+                bud = QPainterPath()
+                bud.moveTo(bx, by)
+                bud.quadTo(QPointF(bx + f * w * 0.12, by - h * 0.12), QPointF(bx, by - h * 0.2))
+                bud.quadTo(QPointF(bx - f * w * 0.02, by - h * 0.1), QPointF(bx, by))
+                p.drawPath(bud)
+            p.drawEllipse(QPointF(bx, by), 1.1, 1.1)
+    p.restore()
+
+
 def text_path(x, y, text, st, maxw=None):
     """the outline of text, centred on x with its baseline at y, no wider than maxw."""
     from PySide6.QtGui import QTransform
@@ -1134,7 +1197,10 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
         m = margin
         O = QRectF(m, m, w - 2 * m, h - 2 * m)
         I = O.adjusted(7, 7, -7, -7)
-        filigree(p, I, leaf, tint, seed=7, cell=22)
+        if pattern:
+            damask(p, I, leaf, tint, cell=17)
+        else:
+            filigree(p, I, leaf, tint, seed=7, cell=22)
         p.setPen(pen(line, 1.6))
         p.setBrush(Qt.NoBrush)
         p.drawRect(O)
@@ -1163,7 +1229,10 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
         inner.closeSubpath()
         p.save()
         p.setClipPath(outer.subtracted(inner))
-        filigree(p, QRectF(ax1, spring - rx, 2 * rx, panel_bot - spring + rx), leaf, tint, seed=3, cell=11)
+        if pattern:
+            damask(p, QRectF(ax1, spring - rx, 2 * rx, panel_bot - spring + rx), leaf, tint, cell=9)
+        else:
+            filigree(p, QRectF(ax1, spring - rx, 2 * rx, panel_bot - spring + rx), leaf, tint, seed=3, cell=11)
         p.restore()
         p.setBrush(QBrush(QColor(pal["paper"])))
         p.setPen(pen(line, 0.8))
@@ -1395,7 +1464,7 @@ def gate_spine(p, x0, y0, w, h, spine_lines, masechtot, volume, pal):
     PAPER[0] = pal["paper"]
     # filigree down the spine, a frame, panels for the name and the masechtot
     r = QRectF(x0 + 2, y0 + 20, w - 4, h - 40)
-    filigree(p, r, pal["leaf"], pal["tint"], seed=11, cell=14)
+    damask(p, r, pal["leaf"], pal["tint"], cell=12)
     p.setPen(pen(line, 1.2))
     p.drawRect(r)
     p.setPen(pen(line, 0.5))
