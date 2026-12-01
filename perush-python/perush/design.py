@@ -1420,28 +1420,83 @@ def arabesque_column(p, r, colour, line, fill):
     from PySide6.QtGui import QTransform
     cx = r.center().x()
     half = r.width() / 2
-    # the urn
-    ub = r.bottom() - 4
-    uh = min(26.0, r.height() * 0.08)
-    uw = half * 0.75
-    urn = QPainterPath()
-    urn.moveTo(cx - uw * 0.45, ub)
-    urn.lineTo(cx + uw * 0.45, ub)
-    urn.lineTo(cx + uw * 0.25, ub - uh * 0.15)
-    urn.cubicTo(QPointF(cx + uw * 1.05, ub - uh * 0.3), QPointF(cx + uw * 0.95, ub - uh * 0.85), QPointF(cx + uw * 0.55, ub - uh * 0.9))
-    urn.lineTo(cx + uw * 0.75, ub - uh)
-    urn.lineTo(cx - uw * 0.75, ub - uh)
-    urn.lineTo(cx - uw * 0.55, ub - uh * 0.9)
-    urn.cubicTo(QPointF(cx - uw * 0.95, ub - uh * 0.85), QPointF(cx - uw * 1.05, ub - uh * 0.3), QPointF(cx - uw * 0.25, ub - uh * 0.15))
-    urn.closeSubpath()
-    p.setPen(pen(line, 0.6))
+    # the urn, rich: a plinth, a foot and a knop, a belly of lobes, a band of beads at the
+    # neck, a flaring lip, and two scrolled handles; the stem rising out of its mouth with
+    # leaves falling over its lip
+    ub = r.bottom() - 3
+    uh = min(46.0, r.height() * 0.15)
+    uw = half * 0.86
+    mid_col = _blend(fill, colour, 0.22)
+    p.setPen(pen(line, 0.55))
+    p.setBrush(QBrush(QColor(mid_col)))
+    p.drawRect(QRectF(cx - uw * 0.62, ub - uh * 0.07, uw * 1.24, uh * 0.07))
+    foot = QPainterPath()
+    foot.moveTo(cx - uw * 0.5, ub - uh * 0.07)
+    foot.cubicTo(QPointF(cx - uw * 0.45, ub - uh * 0.14), QPointF(cx - uw * 0.15, ub - uh * 0.13), QPointF(cx - uw * 0.12, ub - uh * 0.2))
+    foot.lineTo(cx + uw * 0.12, ub - uh * 0.2)
+    foot.cubicTo(QPointF(cx + uw * 0.15, ub - uh * 0.13), QPointF(cx + uw * 0.45, ub - uh * 0.14), QPointF(cx + uw * 0.5, ub - uh * 0.07))
+    foot.closeSubpath()
     p.setBrush(QBrush(QColor(fill)))
-    p.drawPath(urn)
-    p.setBrush(Qt.NoBrush)
+    p.drawPath(foot)
+    p.drawEllipse(QPointF(cx, ub - uh * 0.23), uw * 0.17, uh * 0.04)
+    belly_t, belly_b = ub - uh * 0.7, ub - uh * 0.26
+    belly = QPainterPath()
+    belly.moveTo(cx - uw * 0.2, belly_b)
+    belly.cubicTo(QPointF(cx - uw * 0.95, belly_b - uh * 0.05), QPointF(cx - uw * 0.95, belly_t + uh * 0.08), QPointF(cx - uw * 0.5, belly_t))
+    belly.lineTo(cx + uw * 0.5, belly_t)
+    belly.cubicTo(QPointF(cx + uw * 0.95, belly_t + uh * 0.08), QPointF(cx + uw * 0.95, belly_b - uh * 0.05), QPointF(cx + uw * 0.2, belly_b))
+    belly.closeSubpath()
+    p.setBrush(QBrush(QColor(fill)))
+    p.drawPath(belly)
+    # the lobes of the belly
+    p.save()
+    p.setClipPath(belly)
     p.setPen(pen(colour, 0.45))
-    for k in range(3):
-        yy = ub - uh * (0.35 + 0.15 * k)
-        p.drawLine(QPointF(cx - uw * (0.85 - 0.05 * k), yy), QPointF(cx + uw * (0.85 - 0.05 * k), yy))
+    for k in range(-4, 5):
+        lx = cx + k * uw * 0.2
+        lob = QPainterPath(QPointF(lx, belly_b + 2))
+        lob.cubicTo(QPointF(lx - uw * 0.09, belly_b - uh * 0.12), QPointF(lx - uw * 0.09, belly_t + uh * 0.14), QPointF(lx, belly_t + uh * 0.1))
+        lob.cubicTo(QPointF(lx + uw * 0.09, belly_t + uh * 0.14), QPointF(lx + uw * 0.09, belly_b - uh * 0.12), QPointF(lx, belly_b + 2))
+        p.setBrush(QBrush(QColor(mid_col if k % 2 else fill)))
+        p.drawPath(lob)
+    p.restore()
+    p.setPen(pen(line, 0.6))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(belly)
+    # the band of beads, the neck and the lip
+    band = QRectF(cx - uw * 0.52, belly_t - uh * 0.06, uw * 1.04, uh * 0.06)
+    p.setBrush(QBrush(QColor(mid_col)))
+    p.drawRect(band)
+    p.setBrush(QBrush(QColor(fill)))
+    for k in range(9):
+        p.drawEllipse(QPointF(band.left() + band.width() * (k + 0.5) / 9, band.center().y()), uh * 0.022, uh * 0.022)
+    neck = QPainterPath()
+    neck.moveTo(cx - uw * 0.36, band.top())
+    neck.cubicTo(QPointF(cx - uw * 0.28, band.top() - uh * 0.08), QPointF(cx - uw * 0.3, band.top() - uh * 0.13), QPointF(cx - uw * 0.62, band.top() - uh * 0.2))
+    neck.lineTo(cx + uw * 0.62, band.top() - uh * 0.2)
+    neck.cubicTo(QPointF(cx + uw * 0.3, band.top() - uh * 0.13), QPointF(cx + uw * 0.28, band.top() - uh * 0.08), QPointF(cx + uw * 0.36, band.top()))
+    neck.closeSubpath()
+    p.drawPath(neck)
+    lip_y = band.top() - uh * 0.2
+    p.setBrush(QBrush(QColor(mid_col)))
+    p.drawRect(QRectF(cx - uw * 0.68, lip_y - uh * 0.035, uw * 1.36, uh * 0.035))
+    # the handles: an S from the lip down to the belly, a curl at each end
+    for f in (1, -1):
+        hnd = QPainterPath(QPointF(cx + f * uw * 0.62, lip_y + uh * 0.02))
+        hnd.cubicTo(QPointF(cx + f * uw * 1.15, lip_y + uh * 0.0), QPointF(cx + f * uw * 1.2, belly_t + uh * 0.2), QPointF(cx + f * uw * 0.86, belly_t + uh * 0.25))
+        p.setPen(pen(line, 1.3))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(hnd)
+        p.setPen(pen(fill, 0.45))
+        p.drawPath(hnd)
+        scroll(p, cx + f * uw * 0.86, belly_t + uh * 0.2, uh * 0.05, line, 0.6, -f)
+        scroll(p, cx + f * uw * 0.98, lip_y + uh * 0.02, uh * 0.045, line, 0.6, f)
+    # leaves falling over the lip from the mouth, both sides
+    for f in (1, -1):
+        for j, ang in enumerate((25, 55)):
+            acanthus_lobed(p, cx, lip_y - uh * 0.02, uh * (0.32 - 0.07 * j), (0 if f > 0 else 180) + f * ang,
+                           colour, 0.45, mid_col, lobes=4, curl=f)
+    uh = ub - lip_y + uh * 0.02
     top, bot = r.top() + 6, ub - uh
     # the stem
     p.setPen(pen(colour, 1.0))
