@@ -1557,8 +1557,9 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
         top, bot = spring - rx * 0.45, panel_bot - 16 - ded_h
         y0 = top + max(0.0, (bot - top - y) / 2) - 10
         if ornament and bot - (top + y) > 90:
-            # the name higher, and in the opening under it a medallion, light
-            y0 = top + 4
+            # the name higher, and in the opening under it a medallion, light (the name not
+            # up against the arch's crown, as the user asked: a third of the arch's radius down)
+            y0 = top + rx * 0.32
             oy1, oy2 = y0 + y + 18, bot - 6
             rr = min((oy2 - oy1) / 2, w_in * 0.3)
             cy = (oy1 + oy2) / 2
