@@ -1079,6 +1079,174 @@ def damask(p, r, colour=GREY_LEAF, tint=GREY_TINT, cell=16.0):
     p.restore()
 
 
+def acanthus_lobed(p, x, y, s, angle, colour, w=0.45, fill=None, lobes=4, curl=1):
+    """an acanthus leaf of s points from (x, y) toward angle: lobed along one side, its tip
+    curling over (curl 1 or -1), a vein down it."""
+    from PySide6.QtGui import QTransform
+    t = QTransform()
+    t.translate(x, y)
+    t.rotate(angle)
+    if curl < 0:
+        t.scale(1, -1)
+    path = QPainterPath(QPointF(0, 0))
+    # the lobed side, out and back in each lobe
+    for k in range(lobes):
+        a, b = k / lobes, (k + 1) / lobes
+        wid = s * (0.34 - 0.2 * a)
+        path.cubicTo(QPointF(s * (a + 0.1 / lobes), -wid * 1.35), QPointF(s * (b - 0.05 / lobes), -wid * 1.15),
+                     QPointF(s * b, -wid * 0.45))
+    # the tip curling back, and the smooth side home
+    path.cubicTo(QPointF(s * 1.12, -s * 0.02), QPointF(s * 1.0, s * 0.2), QPointF(s * 0.86, s * 0.1))
+    path.cubicTo(QPointF(s * 0.6, s * 0.16), QPointF(s * 0.25, s * 0.14), QPointF(0, 0))
+    p.setPen(pen(colour, w))
+    p.setBrush(QBrush(QColor(fill or PAPER[0])))
+    p.drawPath(t.map(path))
+    vein = QPainterPath(QPointF(s * 0.05, 0))
+    vein.quadTo(QPointF(s * 0.5, -s * 0.12), QPointF(s * 0.92, -s * 0.02))
+    p.setBrush(Qt.NoBrush)
+    p.setPen(pen(colour, w * 0.7))
+    p.drawPath(t.map(vein))
+
+
+def _spiral(cx, cy, r0, a0, turns, sense, shrink=0.8):
+    """the points of a spiral round (cx, cy) from radius r0 at angle a0 (radians), turning
+    sense (1 or -1) for turns, drawing in to r0 * (1 - shrink)."""
+    pts = []
+    n = int(60 * turns)
+    for k in range(n + 1):
+        t = k / n
+        a = a0 + sense * t * turns * 2 * math.pi
+        r = r0 * (1 - shrink * t)
+        pts.append(QPointF(cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def _leaf(p, x, y, s, angle, colour, w, fill, bend=1):
+    """a pointed leaf of s points from (x, y) toward angle, bent to the side bend, a vein
+    down it."""
+    from PySide6.QtGui import QTransform
+    t = QTransform()
+    t.translate(x, y)
+    t.rotate(angle)
+    t.scale(1, bend)
+    leaf = QPainterPath(QPointF(0, 0))
+    leaf.cubicTo(QPointF(s * 0.25, -s * 0.32), QPointF(s * 0.7, -s * 0.34), QPointF(s, -s * 0.12))
+    leaf.cubicTo(QPointF(s * 0.72, -s * 0.02), QPointF(s * 0.35, s * 0.1), QPointF(0, 0))
+    p.setPen(pen(colour, w))
+    p.setBrush(QBrush(QColor(fill)))
+    p.drawPath(t.map(leaf))
+    vein = QPainterPath(QPointF(s * 0.08, -s * 0.02))
+    vein.quadTo(QPointF(s * 0.5, -s * 0.17), QPointF(s * 0.9, -s * 0.12))
+    p.setBrush(Qt.NoBrush)
+    p.setPen(pen(colour, w * 0.6))
+    p.drawPath(t.map(vein))
+
+
+def rinceau_row(p, x0, x1, y, period, colour, w=0.5, fill=None, skip_first=False):
+    """a scrolling vine along y from x0 to x1: a waved stem; under each crest and over each
+    trough a branch leaving the stem and curling into the hollow in a spiral, leaves along
+    its outer side growing smaller toward its eye and a rosette in the eye; a pair of leaves
+    where the stem crosses its middle."""
+    fill = fill or PAPER[0]
+    A = period * 0.2
+    stem = QPainterPath()
+    n = int((x1 - x0) / period * 48) + 2
+    for k in range(n + 1):
+        x = x0 + (x1 - x0) * k / n
+        yy = y - A * math.cos(2 * math.pi * (x - x0) / period)   # a crest at x0
+        if k:
+            stem.lineTo(x, yy)
+        else:
+            stem.moveTo(x, yy)
+    p.setPen(pen(colour, w * 1.4))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(stem)
+    k = 0
+    while x0 + k * period / 2 < x1 + period:
+        xb = x0 + k * period / 2
+        crest = k % 2 == 0
+        if skip_first and k == 0:
+            # (the bend on the page's middle: a rosette there, the same to both sides)
+            p.setPen(pen(colour, w * 0.8))
+            p.setBrush(QBrush(QColor(fill)))
+            for a in range(8):
+                ang = 2 * math.pi * a / 8
+                p.drawEllipse(QPointF(xb + math.cos(ang) * 2.6, y - A + period * 0.12 + math.sin(ang) * 2.6), 1.5, 1.5)
+            p.setBrush(QBrush(QColor(colour)))
+            p.drawEllipse(QPointF(xb, y - A + period * 0.12), 1.1, 1.1)
+            p.setBrush(Qt.NoBrush)
+            for f in (1, -1):
+                _leaf(p, xb, y - A, period * 0.13, -90 + f * 35, colour, w * 0.8, fill, bend=f)
+            k += 1
+            continue
+        side = 1 if crest else -1          # the hollow: below a crest, above a trough
+        R = period * 0.19
+        cx, cy = xb + period * 0.02, y - side * A * 0.15 + side * R * 0.55
+        # the branch leaves the stem a little after the bend and curls back over the hollow
+        xs = xb + period * 0.17
+        ys = y - A * math.cos(2 * math.pi * (xs - x0) / period)
+        a0 = math.atan2(ys - cy, xs - cx)
+        turns = 1.55
+        m = 90
+        pts = []
+        for q in range(m + 1):
+            t = q / m
+            ang = a0 + side * t * turns * 2 * math.pi
+            rr = math.hypot(xs - cx, ys - cy) * (1 - 0.86 * t ** 0.9)
+            pts.append(QPointF(cx + rr * math.cos(ang), cy + rr * math.sin(ang)))
+        sp = QPainterPath(pts[0])
+        for q in pts[1:]:
+            sp.lineTo(q)
+        p.setPen(pen(colour, w * 1.1))
+        p.drawPath(sp)
+        # leaves on the outer side of the spiral, pointing on along it
+        for j, frac in enumerate((0.06, 0.2, 0.36, 0.52)):
+            i0 = int(frac * m)
+            q0, q1 = pts[i0], pts[min(m, i0 + 3)]
+            tang = math.degrees(math.atan2(q1.y() - q0.y(), q1.x() - q0.x()))
+            _leaf(p, q0.x(), q0.y(), period * (0.16 - 0.025 * j), tang - side * 28, colour, w * 0.8, fill, bend=-side)
+        # a rosette in the eye
+        e = pts[-1]
+        p.setPen(pen(colour, w * 0.7))
+        p.setBrush(QBrush(QColor(fill)))
+        for a in range(5):
+            ang = 2 * math.pi * a / 5
+            p.drawEllipse(QPointF(e.x() + math.cos(ang) * 1.3, e.y() + math.sin(ang) * 1.3), 1.0, 1.0)
+        p.setBrush(QBrush(QColor(colour)))
+        p.drawEllipse(e, 0.7, 0.7)
+        p.setBrush(Qt.NoBrush)
+        # a pair of leaves where the stem crosses the middle, after this bend
+        xm = xb + period / 4
+        slope = math.degrees(math.atan(2 * math.pi * A / period * math.sin(2 * math.pi * (xm - x0) / period)))
+        for f in (1, -1):
+            _leaf(p, xm, y, period * 0.1, slope + 180 + f * 40, colour, w * 0.7, fill, bend=f)
+        k += 1
+
+
+def rinceau(p, r, colour=GREY_LEAF, tint=GREY_TINT, row=34.0):
+    """the area r filled with rows of scrolling vines, close and in order, the left half the
+    right one mirrored (as the scrolls stamped on a leather binding)."""
+    from PySide6.QtGui import QTransform
+    p.save()
+    p.setClipRect(r, Qt.IntersectClip)
+    p.fillRect(r, QColor(tint))
+    mid = r.center().x()
+    period = row / 0.52
+    rows = int(r.height() / row) + 2
+    for half in (1, -1):
+        p.save()
+        if half < 0:
+            t = QTransform()
+            t.translate(mid, 0)
+            t.scale(-1, 1)
+            t.translate(-mid, 0)
+            p.setTransform(t, True)
+        for j in range(rows):
+            rinceau_row(p, mid, r.right() + period, r.top() + row * (j + 0.5), period, colour, skip_first=True)
+        p.restore()
+    p.restore()
+
+
 def text_path(x, y, text, st, maxw=None):
     """the outline of text, centred on x with its baseline at y, no wider than maxw."""
     from PySide6.QtGui import QTransform
@@ -1198,7 +1366,7 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
         O = QRectF(m, m, w - 2 * m, h - 2 * m)
         I = O.adjusted(7, 7, -7, -7)
         if pattern:
-            damask(p, I, leaf, tint, cell=17)
+            rinceau(p, I, leaf, tint, row=36)
         else:
             filigree(p, I, leaf, tint, seed=7, cell=22)
         p.setPen(pen(line, 1.6))
@@ -1237,7 +1405,7 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
         p.setBrush(QBrush(QColor(pal["paper"])))
         p.setPen(pen(line, 0.8))
         p.drawPath(inner)
-        if pattern:
+        if pattern is True:
             # the opening filled with an ornament close and in order: a lattice of circles,
             # one on each point of a square grid and one in the middle of each square, their
             # crossings making four-petalled flowers, a rosette in each
@@ -1394,7 +1562,7 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
             oy1, oy2 = y0 + y + 18, bot - 6
             rr = min((oy2 - oy1) / 2, w_in * 0.3)
             cy = (oy1 + oy2) / 2
-            p.setBrush(QBrush(QColor(pal["paper"])) if pattern else Qt.NoBrush)
+            p.setBrush(QBrush(QColor(pal["paper"])) if pattern is True else Qt.NoBrush)
             p.setPen(pen(line, 0.9))
             p.drawEllipse(QPointF(mid, cy), rr, rr)
             p.setBrush(Qt.NoBrush)
@@ -1408,9 +1576,9 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
             rosette(p, mid, cy, rr - 19, pal["leaf"], 0.6, 16)
             rosette(p, mid, cy, (rr - 19) * 0.45, line, 0.5, 8)
             for f in (1, -1):
-                if not pattern:
+                if pattern is not True:
                     fleuron(p, mid - f * (rr + 16), cy, 13, pal["leaf"], 0.6, f * -90)
-        if pattern and ops:
+        if pattern is True and ops:
             # the words on a plain panel, framed twice, the ornament round it
             first = ops[0]
             ptop = y0 + first[1] - (first[3].size if first[3] else 20) * 0.95 - 10
@@ -1442,7 +1610,7 @@ def gate_cover(trim, pages, items, spine_lines, masechtot, volume, pal, bleed=3.
     sw = spine_width(pages, leaf) * PT_PER_MM
     b = bleed * PT_PER_MM
     W, H = 2 * tw + sw + 2 * b, th + 2 * b
-    front = gate_page(tw, th, items, "", [(volume, 22)], pal, margin=20.0, ornament=True, pattern=True)
+    front = gate_page(tw, th, items, "", [(volume, 22)], pal, margin=20.0, ornament=True, pattern="ground")
 
     def paint(p):
         p.save()
