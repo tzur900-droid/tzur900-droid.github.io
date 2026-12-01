@@ -1392,6 +1392,89 @@ def scroll_fill(p, region, colour, fill, seed=1, rmax=20.0, rmin=3.6, gap=0.9):
             _leaf(p, mx, my, min(7.0, L * 0.4), math.degrees(math.atan2(dy, dx)) + 35, colour, 0.4, fill, bend=1)
 
 
+def arabesque_column(p, r, colour, line, fill):
+    """a tall panel r filled with an arabesque, the same to both sides of its middle: an urn
+    at its foot, a stem rising from it, and from the stem, by turns at a rising and at a
+    falling angle, branches curling into volutes on both sides, leaves on them and a rosette
+    in each eye; buds and small leaves on the stem between, a fan of leaves at the head."""
+    from PySide6.QtGui import QTransform
+    cx = r.center().x()
+    half = r.width() / 2
+    # the urn
+    ub = r.bottom() - 4
+    uh = min(26.0, r.height() * 0.08)
+    uw = half * 0.75
+    urn = QPainterPath()
+    urn.moveTo(cx - uw * 0.45, ub)
+    urn.lineTo(cx + uw * 0.45, ub)
+    urn.lineTo(cx + uw * 0.25, ub - uh * 0.15)
+    urn.cubicTo(QPointF(cx + uw * 1.05, ub - uh * 0.3), QPointF(cx + uw * 0.95, ub - uh * 0.85), QPointF(cx + uw * 0.55, ub - uh * 0.9))
+    urn.lineTo(cx + uw * 0.75, ub - uh)
+    urn.lineTo(cx - uw * 0.75, ub - uh)
+    urn.lineTo(cx - uw * 0.55, ub - uh * 0.9)
+    urn.cubicTo(QPointF(cx - uw * 0.95, ub - uh * 0.85), QPointF(cx - uw * 1.05, ub - uh * 0.3), QPointF(cx - uw * 0.25, ub - uh * 0.15))
+    urn.closeSubpath()
+    p.setPen(pen(line, 0.6))
+    p.setBrush(QBrush(QColor(fill)))
+    p.drawPath(urn)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(pen(colour, 0.45))
+    for k in range(3):
+        yy = ub - uh * (0.35 + 0.15 * k)
+        p.drawLine(QPointF(cx - uw * (0.85 - 0.05 * k), yy), QPointF(cx + uw * (0.85 - 0.05 * k), yy))
+    top, bot = r.top() + 6, ub - uh
+    # the stem
+    p.setPen(pen(colour, 1.0))
+    p.drawLine(QPointF(cx, bot), QPointF(cx, top + 18))
+    # the branches, by pairs
+    R = half * 0.62
+    step = R * 2.35
+    y = bot - R * 0.35
+    k = 0
+
+    def side(draw_one):
+        draw_one()
+        p.save()
+        t = QTransform()
+        t.translate(cx, 0)
+        t.scale(-1, 1)
+        t.translate(-cx, 0)
+        p.setTransform(t, True)
+        draw_one()
+        p.restore()
+    while y - R * 2 > top + 22:
+        rk = R * (1.0 if k % 2 == 0 else 0.82)
+        y_c = y - rk
+
+        def one(y=y, y_c=y_c, rk=rk):
+            # from the stem, up and out, curling down into a volute beside the stem
+            vx = cx + half - rk - 2.5
+            br = QPainterPath(QPointF(cx, y))
+            br.cubicTo(QPointF(cx + rk * 0.2, y - rk * 0.9), QPointF(vx - rk * 0.4, y_c - rk * 1.05), QPointF(vx, y_c - rk))
+            p.setPen(pen(colour, 0.75))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(br)
+            volute(p, vx, y_c, rk, 1, -math.pi / 2, colour, fill, 0.5)
+            # a leaf sheathing the branch where it leaves the stem
+            _leaf(p, cx, y, rk * 0.9, -62, colour, 0.45, fill, bend=-1)
+        side(one)
+        # a rosette on the stem at the branching, a bud above it
+        rosette(p, cx, y, 2.6, line, 0.45, 6)
+        bud = QPainterPath(QPointF(cx, y - rk * 1.5))
+        bud.cubicTo(QPointF(cx - 3, y - rk * 1.5 - 3), QPointF(cx - 1.5, y - rk * 1.5 - 7), QPointF(cx, y - rk * 1.5 - 9))
+        bud.cubicTo(QPointF(cx + 1.5, y - rk * 1.5 - 7), QPointF(cx + 3, y - rk * 1.5 - 3), QPointF(cx, y - rk * 1.5))
+        p.setPen(pen(colour, 0.45))
+        p.setBrush(QBrush(QColor(fill)))
+        p.drawPath(bud)
+        p.setBrush(Qt.NoBrush)
+        y -= step * (1.0 if k % 2 == 0 else 0.86)
+        k += 1
+    # the fan of leaves at the head
+    for a in range(-3, 4):
+        _leaf(p, cx, top + 18, 13 - abs(a) * 1.2, -90 + a * 22, colour, 0.45, fill, bend=1 if a >= 0 else -1)
+    rosette(p, cx, top + 18, 2.4, line, 0.45, 6)
+
+
 def mirrored(p, mid, draw):
     """draw(), and draw() again mirrored about the line x = mid."""
     from PySide6.QtGui import QTransform
@@ -1672,27 +1755,31 @@ def gate_page(w, h, items, foot_title, foot_lines, pal=GREY, sides=(("אמונת
                 p.setBrush(QBrush(QColor(pal["paper"])))
                 p.drawRect(QRectF(px1 - 4, yy, px2 - px1 + 8, 6))
                 p.setBrush(Qt.NoBrush)
-            # down the pillar: a vine, its leaves and rosettes
-            vt, vb = mid_r.top() + 14, mid_r.bottom() - 14
-            path = QPainterPath()
-            n = 120
-            for k in range(n + 1):
-                yy = vt + (vb - vt) * k / n
-                xx = pc + 8 * math.sin((yy - vt) / 26 * math.pi)
-                if k:
-                    path.lineTo(xx, yy)
-                else:
-                    path.moveTo(xx, yy)
-            p.setPen(pen(leaf, 0.7))
-            p.drawPath(path)
-            yy, k = vt + 13, 0
-            while yy < vb - 6:
-                f = 1 if k % 2 else -1
-                acanthus(p, pc + 8 * math.sin((yy - vt) / 26 * math.pi), yy, 13, 90 + f * 70, line, 0.45)
-                yy += 13
-                k += 1
-            rosette(p, pc, mid_r.top() + 9, 5, line, 0.45, 6)
-            rosette(p, pc, mid_r.bottom() - 9, 5, line, 0.45, 6)
+            if pattern:
+                # down the pillar: an arabesque, rich and the same to both sides
+                arabesque_column(p, mid_r.adjusted(3, 3, -3, -3), leaf, line, pal["paper"])
+            else:
+                # down the pillar: a vine, its leaves and rosettes
+                vt, vb = mid_r.top() + 14, mid_r.bottom() - 14
+                path = QPainterPath()
+                n = 120
+                for k in range(n + 1):
+                    yy = vt + (vb - vt) * k / n
+                    xx = pc + 8 * math.sin((yy - vt) / 26 * math.pi)
+                    if k:
+                        path.lineTo(xx, yy)
+                    else:
+                        path.moveTo(xx, yy)
+                p.setPen(pen(leaf, 0.7))
+                p.drawPath(path)
+                yy, k = vt + 13, 0
+                while yy < vb - 6:
+                    f = 1 if k % 2 else -1
+                    acanthus(p, pc + 8 * math.sin((yy - vt) / 26 * math.pi), yy, 13, 90 + f * 70, line, 0.45)
+                    yy += 13
+                    k += 1
+                rosette(p, pc, mid_r.top() + 9, 5, line, 0.45, 6)
+                rosette(p, pc, mid_r.bottom() - 9, 5, line, 0.45, 6)
             st = Style(TITLE_FONT, 13, True)
             for k, wd in enumerate(words):
                 text_c(p, pc, top_r.top() + 20 + k * 17, wd, st, line)
