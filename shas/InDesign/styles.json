@@ -153,10 +153,10 @@
    "of_base": 1.0
   },
   "מפרש - לשון רשי": {
-   "font": "Noto Rashi Hebrew SemiBold",
-   "bold": false,
-   "size": 8.75,
-   "of_base": 1.0
+   "font": "Mekorot-Rashi",
+   "bold": true,
+   "size": 7.88,
+   "of_base": 0.9
   },
   "מפרש - מראה מקום": {
    "font": "Frank Ruhl Libre",
