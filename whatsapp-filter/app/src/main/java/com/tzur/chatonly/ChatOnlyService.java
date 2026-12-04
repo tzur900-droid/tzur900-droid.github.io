@@ -236,16 +236,35 @@ public class ChatOnlyService extends AccessibilityService {
     private static boolean isGroupChat(List<AccessibilityNodeInfo> nodes) {
         for (AccessibilityNodeInfo n : nodes) {
             String id = n.getViewIdResourceName();
+            if (id == null || !id.endsWith("/conversation_contact_status")) continue;
             String s = norm(n.getText());
-            if (s == null) continue;
-            String lower = s.toLowerCase(Locale.ROOT);
-            for (String h : GROUP_HINTS) if (lower.contains(h.toLowerCase(Locale.ROOT))) return true;
-            if (id != null && id.endsWith("/conversation_contact_status")) {
-                if (s.contains(",") || s.contains("،") || s.contains("קבוצה")
-                        || lower.contains("group") || s.contains("קהילה")) return true;
-            }
+            if (s != null && isGroupSubtitle(s)) return true;
         }
         return false;
+    }
+
+    /** Words that appear under the name only in a one-on-one chat. */
+    private static final String[] PRIVATE_SUBTITLE_WORDS = {
+            "לאחרונה", "מחובר", "מקליד", "מקליט", "עסקי", "last seen", "online",
+            "typing", "recording", "business"
+    };
+
+    /**
+     * The line under the name at the top of an open chat.
+     * One-on-one: "מחובר/ת", "נראה/תה לאחרונה: 23.11.2026, 10:00", "מקליד/ה…".
+     * Group: the members ("את/ה, דני, יוסי") or "…למידע על הקבוצה".
+     * Only this line is checked, never the messages.
+     */
+    static boolean isGroupSubtitle(String s) {
+        String lower = s.toLowerCase(Locale.ROOT);
+        for (String h : GROUP_HINTS) if (lower.contains(h.toLowerCase(Locale.ROOT))) return true;
+        if (s.contains("קבוצה") || s.contains("קהילה") || lower.contains("group")
+                || lower.contains("communit")) return true;
+        for (String w : PRIVATE_SUBTITLE_WORDS) if (lower.contains(w)) return false;
+        // A list of names: has a comma, and no digits (a date or an hour means "last seen").
+        boolean comma = s.contains(",") || s.contains("،");
+        boolean digits = s.matches(".*\\d.*");
+        return comma && !digits;
     }
 
     // ---------- helpers ----------
