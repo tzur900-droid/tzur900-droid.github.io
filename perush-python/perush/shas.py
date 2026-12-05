@@ -3492,7 +3492,8 @@ class Book:
         # the Rif in the letters of the Gemara of the Vilna Shas (Drugulin), the commentary in
         # square letters (Frank Ruhl) with its dibbur hamatchil in the Rif's letters
         self.st_rif = Style(RIF_FONT, rif_size)
-        self.st_comm = Style("Frank Ruhl Libre", comm_size)
+        # (the commentary in Bona Nova, as the user chose)
+        self.st_comm = Style(os.environ.get("COMM_FONT", "Bona Nova"), comm_size)
         self.lh_rosh = rosh_size * float(os.environ.get("ROSH_LEAD", "1.2"))
         self.lh_rif = rif_size * rif_lead     # the Rif's lines: its size times rif_lead
         self.lh_comm = comm_size * 1.26
@@ -3523,7 +3524,8 @@ class Book:
         # as the user chose)
         # (in Mekorot Rashi Bold, the font the user gave for it; its letters a tenth taller
         # than the Noto Rashi it replaces, so a tenth smaller, as high as the text's)
-        rashi = Style("Mekorot-Rashi", st.size * 0.9, True) if os.environ.get("RASHI_SCRIPT", "1") == "1" \
+        # (lighter, its strokes drawn in a little: option ב of the samples, as the user chose)
+        rashi = Style("Mekorot Rashi Light", st.size * 0.9) if os.environ.get("RASHI_SCRIPT", "1") == "1" \
             else Style("Frank Ruhl Libre Medium", st.size)
         clab = Style(RIF_FONT, st.size * 1.6, True)
         out = []
@@ -4069,9 +4071,10 @@ class Book:
                 mode = "short"
                 r["T"] = T2
                 t02 = T2 + self.vgap / 2 if T2 else 0.0
-                lim2 = hc + self.vgap if hc > T2 else 0.0
+                lim2 = hc + self.ugap if hc > T2 else 0.0
                 wa = lambda y: (self.cw + self.gap, Wt) if y < lim2 else (0.0, self.W)
                 text, th = self.text_lines(a, b, wa, t02)
+                hc = self.close_gap(cols, T2, hc, text, Wt)
                 total = th
                 r["hc"], r["t0"] = hc, t02
                 if th > self.H + EPS and req < avail:
@@ -4122,10 +4125,31 @@ class Book:
             return None
         cs, h, T = fit
         t0 = T + self.vgap / 2 if T else 0.0
-        lim = h + self.vgap if h > T else 0.0
+        lim = h + self.ugap if h > T else 0.0
         wa = lambda y: (self.cw + self.gap, Wt) if y < lim else (0.0, self.W)
         text, t = self.text_lines(a, b, wa, t0)
+        h = self.close_gap(cs, T, h, text, Wt)
         return cs, h, text, t, t0
+
+    def close_gap(self, cols, T, hc, text, Wt):
+        """The commentary beside the Rif ending a little above the line where the Rif widens
+        under it: its lines beside the Rif spread a little (a fifth at most) so that the two
+        end together, with no empty strip on both sides of the Rif (the user's marks). -> the
+        commentary's new bottom."""
+        wide = [l.y for l in text if l.width > Wt + 1.0]
+        if not wide or hc <= T + EPS:
+            return hc
+        target = min(wide) - self.ugap
+        if target <= hc + 0.5:
+            return hc
+        f = (target - T) / (hc - T)
+        if f > 1.2:
+            return hc
+        for col in cols:
+            for l in col:
+                if l.y >= T - EPS:
+                    l.y = T + (l.y - T) * f
+        return target
 
     def rif_page(self, a, cptr, min_text):
         """The page of the Rif from word a with the commentary from cptr (not yet finished)."""
