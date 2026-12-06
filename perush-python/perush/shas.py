@@ -3488,13 +3488,13 @@ class Book:
         self.gap = float(os.environ.get("COL_GAP_MM", "4")) * PT_PER_MM
         self.vgap = 2.5 * PT_PER_MM
         self.ugap = 1.5 * PT_PER_MM        # between the Rif and the commentary under it
-        # (the Rosh in Bona Nova too, as the commentary, as the user chose)
-        self.st_rosh = Style(os.environ.get("ROSH_FONT", "Bona Nova"), rosh_size)
+        # (the Rosh in Bona Nova too, as the commentary, narrowed to 92%, as the user chose)
+        self.st_rosh = Style(os.environ.get("ROSH_FONT", "Bona Nova Condensed"), rosh_size)
         # the Rif in the letters of the Gemara of the Vilna Shas (Drugulin), the commentary in
         # square letters (Frank Ruhl) with its dibbur hamatchil in the Rif's letters
         self.st_rif = Style(RIF_FONT, rif_size)
         # (the commentary in Bona Nova, as the user chose)
-        self.st_comm = Style(os.environ.get("COMM_FONT", "Bona Nova"), comm_size)
+        self.st_comm = Style(os.environ.get("COMM_FONT", "Bona Nova Condensed"), comm_size)
         self.lh_rosh = rosh_size * float(os.environ.get("ROSH_LEAD", "1.2"))
         self.lh_rif = rif_size * rif_lead     # the Rif's lines: its size times rif_lead
         self.lh_comm = comm_size * 1.26
