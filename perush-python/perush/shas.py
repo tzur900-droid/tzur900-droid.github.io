@@ -3523,7 +3523,8 @@ class Book:
         # (in Mekorot Rashi Bold, the font the user gave for it; its letters a tenth taller
         # than the Noto Rashi it replaces, so a tenth smaller, as high as the text's)
         # (lighter, its strokes drawn in: a little lighter than option ב of the samples, as the user chose)
-        rashi = Style("Mekorot Rashi Light", st.size * 0.9) if os.environ.get("RASHI_SCRIPT", "1") == "1" \
+        # (and narrowed to 88% of its width, less spread, as the user chose)
+        rashi = Style("Mekorot Rashi Narrow", st.size * 0.9) if os.environ.get("RASHI_SCRIPT", "1") == "1" \
             else Style("Frank Ruhl Libre Medium", st.size)
         clab = Style(RIF_FONT, st.size * 1.6, True)
         out = []
