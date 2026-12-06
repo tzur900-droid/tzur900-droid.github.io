@@ -3488,7 +3488,8 @@ class Book:
         self.gap = float(os.environ.get("COL_GAP_MM", "4")) * PT_PER_MM
         self.vgap = 2.5 * PT_PER_MM
         self.ugap = 1.5 * PT_PER_MM        # between the Rif and the commentary under it
-        self.st_rosh = Style("Frank Ruhl Libre", rosh_size)
+        # (the Rosh in Bona Nova too, as the commentary, as the user chose)
+        self.st_rosh = Style(os.environ.get("ROSH_FONT", "Bona Nova"), rosh_size)
         # the Rif in the letters of the Gemara of the Vilna Shas (Drugulin), the commentary in
         # square letters (Frank Ruhl) with its dibbur hamatchil in the Rif's letters
         self.st_rif = Style(RIF_FONT, rif_size)
@@ -3504,10 +3505,7 @@ class Book:
 
     # -------------------------------------------------- words
     def words(self, toks, st):
-        if st.family == self.st_comm.family:
-            b = Style("Frank Ruhl Libre", st.size, True)
-        else:
-            b = st.with_bold(True)
+        b = st.with_bold(True)
         # מתני' and גמ': in the Rif great, as in the Gemara of Vilna; elsewhere a little larger
         # (in the Rosh too, as in the Rif)
         lab = Style(RIF_FONT, st.size * 1.6, True)
@@ -3524,7 +3522,7 @@ class Book:
         # as the user chose)
         # (in Mekorot Rashi Bold, the font the user gave for it; its letters a tenth taller
         # than the Noto Rashi it replaces, so a tenth smaller, as high as the text's)
-        # (lighter, its strokes drawn in a little: option ב of the samples, as the user chose)
+        # (lighter, its strokes drawn in: a little lighter than option ב of the samples, as the user chose)
         rashi = Style("Mekorot Rashi Light", st.size * 0.9) if os.environ.get("RASHI_SCRIPT", "1") == "1" \
             else Style("Frank Ruhl Libre Medium", st.size)
         clab = Style(RIF_FONT, st.size * 1.6, True)

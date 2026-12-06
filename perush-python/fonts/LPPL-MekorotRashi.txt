@@ -1,4 +1,4 @@
 Mekorot-Rashi Bold (MekorotRashi-Bold.ttf): based on the Rashi font of the "Makor" set
 (http://www.ctan.org/tex-archive/language/hebrew/makor/), licensed under the LaTeX Project
 Public License 1.3c (http://www.latex-project.org/lppl/lppl-1.3c.txt).
-Mekorot Rashi Light (MekorotRashiLight-Regular.ttf): Mekorot Rashi Bold with its strokes drawn in by 25 units (tools/thin_font.py), under the same LPPL 1.3c.
+Mekorot Rashi Light (MekorotRashiLight-Regular.ttf): Mekorot Rashi Bold with its strokes drawn in by 30 units (tools/thin_font.py), under the same LPPL 1.3c.
