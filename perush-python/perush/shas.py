@@ -4076,14 +4076,24 @@ class Book:
                 total = th
                 r["hc"], r["t0"] = hc, t02
                 if th > self.H + EPS and req < avail:
-                    # all of it beside the Rif pushes the Rif off the page: only what is owed
-                    # (the passages ended), the rest goes on with its passage
-                    alt = self.short_layout(a, b, self.cwords[cptr:req], th)
-                    if alt is not None and alt[3] <= self.H + EPS:
+                    # all of it beside the Rif pushes the Rif off the page: what is owed (the
+                    # passages ended) and as much more as the page holds, so that it stays
+                    # full (no hole at its foot); the rest goes on with its passage
+                    best = None
+                    lo_, hi_ = req, avail - 1
+                    while lo_ <= hi_:
+                        k_ = (lo_ + hi_) // 2
+                        alt = self.short_layout(a, b, self.cwords[cptr:k_], th)
+                        if alt is not None and alt[3] <= self.H + EPS:
+                            best, lo_ = (k_, alt), k_ + 1
+                        else:
+                            hi_ = k_ - 1
+                    if best is not None:
+                        k_, alt = best
                         cols, hc, text, th, t02 = alt
                         total = th
                         r.update(hc=hc, t0=t02, T=max(0.0, t02 - self.vgap / 2))
-                        cws = self.cwords[cptr:req]
+                        cws = self.cwords[cptr:k_]
             else:
                 # under the Rif, as far down as it goes: balance the two columns
                 best = (cols, hcol)
@@ -4101,11 +4111,22 @@ class Book:
             # the commentary owed above and beside the Rif and let the Rif widen under it;
             # the commentary of the passage that goes on follows it to the next page
             alt = self.short_layout(a, b, self.cwords[cptr:req], th)
+            k_ = req
+            if alt is not None and alt[3] <= self.H + EPS and req < avail:
+                # and as much more of the commentary as the page holds (no hole at its foot)
+                lo_, hi_ = req + 1, avail - 1
+                while lo_ <= hi_:
+                    mid_ = (lo_ + hi_) // 2
+                    alt2 = self.short_layout(a, b, self.cwords[cptr:mid_], th)
+                    if alt2 is not None and alt2[3] <= self.H + EPS:
+                        alt, k_, lo_ = alt2, mid_, mid_ + 1
+                    else:
+                        hi_ = mid_ - 1
             if alt is not None:
                 cols, hc, text, th2, t02 = alt
-                r.update(text=text, th=th2, cols=cols, n=req - cptr, mode="short", total=th2, req=req, avail=avail,
+                r.update(text=text, th=th2, cols=cols, n=k_ - cptr, mode="short", total=th2, req=req, avail=avail,
                          hc=hc, t0=t02, T=max(0.0, t02 - self.vgap / 2))
-                r["cnext"] = req
+                r["cnext"] = k_
                 r["fits"] = th2 <= self.H + EPS
                 return r
         r.update(text=text, th=th, cols=cols, n=n if mode == "long" else len(cws), mode=mode, total=total,
