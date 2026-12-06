@@ -94,3 +94,4 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 Bona Nova Condensed (BonaNovaCondensed-*.ttf): Bona Nova narrowed to 92% of its width (tools/condense_font.py), under the same OFL 1.1.
+BonaNovaCondensed-Bold.ttf is also drawn in by 10 units (tools/thin_font.py), a lighter bold, as the user chose.
