@@ -354,6 +354,14 @@ class Engine:
         self.dh_only = {i: dh_only(c) for i, c in enumerate(self.comms)}
         self.para_break = {i: para_break(c) for i, c in enumerate(self.comms)}
         self.side_lh = {i: self.comms[i]["size"] * self.lh_k for i in self.sides}
+        self.fixed_lead = bool(P.get("fixedLeading"))
+        if self.fixed_lead:
+            # the same spacing on every page: the text's lines as set, a translation's lines an
+            # exact part of them (two of its lines to a line of the text), so that its column
+            # always ends with the text beside it
+            for i in self.sides:
+                j = max(1, int(self.main_lh // (self.comms[i]["size"] * 1.1)))
+                self.side_lh[i] = self.main_lh / j
         self.note_lh = {i: self.comms[i]["size"] * self.note_k for i in self.bottoms + self.gm}
 
         labels = [it["label"] for it in self.all_items if it["type"] == "v" and not it["noComm"]]
@@ -620,7 +628,10 @@ class Engine:
     def title_h(self, c):
         if not self.P["names"]:
             return 0.0
-        return self.style[c].size * 1.05 * self.lh_k + 0.5 * PT_PER_MM
+        h = self.style[c].size * 1.05 * self.lh_k + 0.5 * PT_PER_MM
+        if self.fixed_lead and c in self.side_lh:
+            h = math.ceil(h / self.side_lh[c] - 0.01) * self.side_lh[c]     # (whole lines of the column)
+        return h
 
     def note_title_h(self, c):
         if not self.P["names"]:
@@ -994,6 +1005,8 @@ class Engine:
         if r["sections"] or r["at_end"] or "gm" in r:
             return self.can_close(r, spare)
         text = [l for l in r["text"] if l.kind == "p"]
+        if self.fixed_lead:
+            return spare < self.main_lh
         return spare < self.main_lh * 1.5 or bool(text) and spare / len(text) <= self.main_lh * 0.16
 
     def leaves_unstarted(self, inf, n):
@@ -1339,6 +1352,10 @@ class Engine:
         if "gm" in r:
             # a Talmud page: what justify_gm can spread over the lines under the band
             return hole <= 0.3 or hole <= (r["top_h"] - self.gm_band()) * GM_STRETCH
+        if self.fixed_lead:
+            # only the commentaries' lines open
+            rows = sum(self.sec_rows(s) for s in r["sections"])
+            return hole <= 1.0 or rows > 0 and hole / rows <= 0.3 * min(s["nlh"] for s in r["sections"])
         if hole <= self.main_lh * 1.5:
             return True
         units = len([l for l in r["text"] if l.kind == "p"])
@@ -1387,6 +1404,8 @@ class Engine:
                 target = min(tops) if tops else r["text_h"]
             else:
                 continue
+            if self.fixed_lead and abs(target - s["h"]) > 1.5:
+                continue        # (the spacing stays: the column ends a little off the text)
             if n >= 1 and (0.3 < target - s["h"] or (s["mode"] == "full" and abs(target - s["h"]) > 0.3)) and (s["mode"] == "full" or target - s["h"] <= s["slh"] * 1.5):
                 for l in s["col"]:
                     l.h = (target - s["th"]) / n
@@ -1400,7 +1419,7 @@ class Engine:
         self.align_columns(r)
         spare = self.contentH - self.total_h(r)
         # no commentary on the page: open the text's line spacing to the bottom
-        if not r["sections"] and not r["post"] and (not r["at_end"] or r.get("more")) and r["text"] and spare > 0:
+        if not r["sections"] and not r["post"] and (not r["at_end"] or r.get("more")) and r["text"] and spare > 0 and not self.fixed_lead:
             text = [l for l in r["text"] if l.kind == "p"]
             if text and (spare < self.main_lh * 1.5 or spare / len(text) <= self.main_lh * 0.16):
                 for l in text:
@@ -1428,7 +1447,7 @@ class Engine:
                 last["h"] = self.sec_h(last)
         # still a little room: share it out between the lines of the text and of the commentaries
         spare = self.contentH - self.total_h(r)
-        text = [l for l in r["text"] if l.kind == "p"]
+        text = [l for l in r["text"] if l.kind == "p"] if not self.fixed_lead else []
         # the end of a haftara above the text shares in it too
         pre = r["pre"] if r["pre"] and "lines" in r["pre"] else None
         if pre:
@@ -1526,7 +1545,7 @@ class Engine:
         if "gm" in r:
             return
         spare = self.contentH - self.total_h(r)
-        text = [l for l in r["text"] if l.kind == "p"]
+        text = [l for l in r["text"] if l.kind == "p"] if not self.fixed_lead else []
         post = [l for l in (r.get("post") or {}).get("lines", []) if l.kind == "p"]
         # each line opens by the same share of its height (as in justify), up to 25%
         total = sum(l.h for l in text + post) + sum(self.sec_rows(s) * s["nlh"] for s in r["sections"])
@@ -2520,6 +2539,8 @@ class Engine:
         """Bring the lines of a page a little closer (by up to TAIL_SQUEEZE) so that it fits
         the page. Returns whether it does."""
         # what closes up is the lines' height (not the gaps, the names, the running head)
+        if self.fixed_lead:
+            return False
         scal = r["top_h"] + sum(self.sec_rows(sec) * sec["nlh"] for sec in r["sections"])
         fixed = self.total_h(r) - scal
         k = (self.contentH - fixed) / max(1.0, scal)

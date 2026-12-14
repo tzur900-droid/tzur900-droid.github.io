@@ -80,7 +80,8 @@ DEFAULTS = {
     "marginMarks": False,    # the parasha and the aliyot in the outer margin, by the line where they begin
     "spreadSame": False,     # the two pages that open together have the same columns (the left one those of the right)
     "fixedCols": False,      # every page has the same columns (and the same spaces between the words of the text)
-    "minPages": True,        # each parasha in the fewest pages (not page by page)
+    "minPages": True,
+    "fixedLeading": False,   # the same line spacing on every page (the text's, and the translation's half of it)        # each parasha in the fewest pages (not page by page)
     # the cover (a separate PDF: back, spine and front in one spread, with bleed)
     "coverPalette": "bordeaux",  # a key of cover.PALETTES, or "custom" (coverBg / coverInk)
     "coverBg": "#5e1a24",
