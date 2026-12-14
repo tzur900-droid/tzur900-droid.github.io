@@ -20,6 +20,7 @@ Fonts never change size. On every page:
 Everything is measured in points and laid out line by line, so heights are exact.
 """
 import math
+import os
 import re
 import time
 from dataclasses import dataclass, field, replace
@@ -1738,6 +1739,7 @@ class Engine:
         pos = (0, 0)
         guard = 0
         plan, replans = None, 0
+        self.plan_follows = bool(next_plain) or bool(getattr(self, "comm_after_plain", False))
 
         def pending():
             return pos[0] < len(self.items) or any(not self.done(c, p) for c, p in self.ptrs.items())
@@ -1918,6 +1920,8 @@ class Engine:
                             continue
                         child = (brk + self.page_breaks(q), cost + self.page_cost(q), q["b"], nptrs, q, way, key, is_greedy)
                         ck = (q["b"], tuple(sorted(nptrs.items())), tuple(sorted(q["state"][0].items())), q["state"][2])
+                        if q["b"][0] >= len(self.items) and end_all(nptrs):
+                            ck += (id(q),)      # (each way to end the parasha is kept: its last page differs)
                         old = children.get(ck)
                         if old is None or (child[0], child[1]) < (old[0], old[1]):
                             if old is not None and old[7]:
@@ -1928,7 +1932,10 @@ class Engine:
                 nxt = []
                 for child in children.values():
                     if child[2][0] >= len(self.items) and end_all(child[3]):
-                        finished.append((child[0], depth, child[1], child))
+                        # (a haftara that follows begins under the last page: the more room
+                        # left on it, the better)
+                        room = -(self.contentH - self.total_h(child[4])) if self.plan_follows else 0.0
+                        finished.append((child[0], depth, room, child[1], child))
                         if first_done is None:
                             first_done = depth
                     else:
@@ -1941,7 +1948,9 @@ class Engine:
             self.ptrs, self.col_w = saved_ptrs, saved_w
         if not finished:
             return None
-        way = min(finished, key=lambda f: f[:3])[3]
+        if os.environ.get("MPDBG"):
+            print("finished", sorted((f[0], f[1], round(f[2]), round(f[3])) for f in finished)[:8], flush=True)
+        way = min(finished, key=lambda f: f[:4])[4]
         out = []
         while way is not None and way[4] is not None:
             out.append((way[6], way[4]))
