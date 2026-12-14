@@ -2755,6 +2755,14 @@ class Engine:
             index = len(getattr(self, "pages", []))
         return self.body_h - (self.ded_h if index == 0 and not self.P.get("titlePage") else 0.0)
 
+    def page_book(self, r):
+        """In a volume of more than one book ('# ספר …'): the book the page is in."""
+        items = r.get("items") or (r.get("post") or {}).get("items")
+        if not items:
+            return None
+        a = r.get("a") or (0, 0)
+        return items[min(a[0], len(items) - 1)].get("book") or None
+
     def finalize(self, r, chapter, parasha, number, index=0):
         if r.get("col_w"):
             self.col_w = dict(r["col_w"])
@@ -2763,7 +2771,7 @@ class Engine:
         page = Page(self.page_w, self.page_h)
         y = T
         if P["header"]:
-            title = P["title"]
+            title = self.page_book(r) or P["title"]
             right = f"{title} · {parasha}" if parasha and title else (parasha or title)
             center = chapter if chapter and chapter != parasha else ""
             hs = self.head_style

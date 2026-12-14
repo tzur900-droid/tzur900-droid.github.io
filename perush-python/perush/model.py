@@ -330,9 +330,16 @@ def parse_main(text):
     chapter = ""
     parasha = ""
     no_comm = False
+    book = ""
     for line_no, line in enumerate(text.replace("\r", "").split("\n")):
         t = line.strip()
         if not t:
+            continue
+        m = re.match(r"^#\s*ספר\s+(.+)$", t)
+        if m:
+            # '# ספר …': a volume of more than one book; the name of the book that begins here
+            # (for the running head), not a heading on the page
+            book = m.group(1).strip()
             continue
         if t.startswith("#"):
             # '###' is a heading inside the current section (a chapter within a haftara)
@@ -345,7 +352,7 @@ def parse_main(text):
                 parasha = chapter      # the haftarot of the festivals at the end of a book
             in_chap = 0
             items.append({"type": "h", "text": chapter, "chapter": chapter, "parasha": parasha, "noComm": no_comm,
-                          "line": line_no})
+                          "line": line_no, "book": book})
             continue
         in_chap += 1
         label = heb(in_chap)
@@ -365,7 +372,7 @@ def parse_main(text):
             aliyah, body = m.group(1).strip(), m.group(2)
         items.append({
             "type": "v", "idx": -1 if no_comm else verses, "label": label, "words": tokenize(body), "aliyah": aliyah, "sec": sec,
-            "plain": body, "chapter": chapter, "parasha": parasha, "noComm": no_comm, "line": line_no,
+            "plain": body, "chapter": chapter, "parasha": parasha, "noComm": no_comm, "line": line_no, "book": book,
         })
         if not no_comm:
             verses += 1
