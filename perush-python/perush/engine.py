@@ -998,6 +998,15 @@ class Engine:
             return False
         return len([l for l in r["text"] if l.kind == "p"]) == 1
 
+    def text_opens(self, r):
+        """fixedLeading: whether the room left on the page is more than its commentaries'
+        lines can take, so that the text's lines must open too."""
+        if r["at_end"] and not r.get("more"):
+            return False
+        spare = self.contentH - self.total_h(r)
+        rows = sum(self.sec_rows(s) * s["nlh"] for s in r["sections"])
+        return spare > 0.5 + 0.3 * rows
+
     def fills(self, r):
         """Whether the page comes out without a hole: the room left can be spread over its
         lines (with no commentary, only the text's lines open, as justify does)."""
@@ -1005,8 +1014,6 @@ class Engine:
         if r["sections"] or r["at_end"] or "gm" in r:
             return self.can_close(r, spare)
         text = [l for l in r["text"] if l.kind == "p"]
-        if self.fixed_lead:
-            return spare < self.main_lh
         return spare < self.main_lh * 1.5 or bool(text) and spare / len(text) <= self.main_lh * 0.16
 
     def leaves_unstarted(self, inf, n):
@@ -1352,10 +1359,6 @@ class Engine:
         if "gm" in r:
             # a Talmud page: what justify_gm can spread over the lines under the band
             return hole <= 0.3 or hole <= (r["top_h"] - self.gm_band()) * GM_STRETCH
-        if self.fixed_lead:
-            # only the commentaries' lines open
-            rows = sum(self.sec_rows(s) for s in r["sections"])
-            return hole <= 1.0 or rows > 0 and hole / rows <= 0.3 * min(s["nlh"] for s in r["sections"])
         if hole <= self.main_lh * 1.5:
             return True
         units = len([l for l in r["text"] if l.kind == "p"])
@@ -1419,7 +1422,7 @@ class Engine:
         self.align_columns(r)
         spare = self.contentH - self.total_h(r)
         # no commentary on the page: open the text's line spacing to the bottom
-        if not r["sections"] and not r["post"] and (not r["at_end"] or r.get("more")) and r["text"] and spare > 0 and not self.fixed_lead:
+        if not r["sections"] and not r["post"] and (not r["at_end"] or r.get("more")) and r["text"] and spare > 0:
             text = [l for l in r["text"] if l.kind == "p"]
             if text and (spare < self.main_lh * 1.5 or spare / len(text) <= self.main_lh * 0.16):
                 for l in text:
@@ -1447,7 +1450,21 @@ class Engine:
                 last["h"] = self.sec_h(last)
         # still a little room: share it out between the lines of the text and of the commentaries
         spare = self.contentH - self.total_h(r)
-        text = [l for l in r["text"] if l.kind == "p"] if not self.fixed_lead else []
+        text = [l for l in r["text"] if l.kind == "p"]
+        if self.fixed_lead:
+            # the commentaries' lines open first; the text's only if room is still left (a page
+            # whose spacing then differs a little: page_cost weighs it)
+            rows = sum(self.sec_rows(s) * s["nlh"] for s in secs)
+            if spare > 0.5 and rows:
+                k = min(spare / rows, 0.3)
+                for s in secs:
+                    s["nlh"] *= 1 + k
+                    s["h"] = self.sec_h(s)
+                self.recompute_top(r)
+                spare = self.contentH - self.total_h(r)
+            if spare <= 0.5:
+                return
+            r["lead_open"] = True
         # the end of a haftara above the text shares in it too
         pre = r["pre"] if r["pre"] and "lines" in r["pre"] else None
         if pre:
@@ -1545,7 +1562,7 @@ class Engine:
         if "gm" in r:
             return
         spare = self.contentH - self.total_h(r)
-        text = [l for l in r["text"] if l.kind == "p"] if not self.fixed_lead else []
+        text = [l for l in r["text"] if l.kind == "p"]
         post = [l for l in (r.get("post") or {}).get("lines", []) if l.kind == "p"]
         # each line opens by the same share of its height (as in justify), up to 25%
         total = sum(l.h for l in text + post) + sum(self.sec_rows(s) * s["nlh"] for s in r["sections"])
@@ -2222,6 +2239,8 @@ class Engine:
             c += 1e5                   # an empty page
         if r.get("spread_free"):
             c += 2e5                   # a left page whose columns are not those of the page beside it
+        if self.fixed_lead and self.text_opens(r):
+            c += 2e4                   # its text's lines would open a little (not the same spacing)
         spare = self.contentH - self.total_h(r)
         if not r["at_end"]:
             # a hole in the middle of a parasha is the worst of all (RULES.md, rule 7)
