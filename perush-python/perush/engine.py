@@ -1906,6 +1906,7 @@ class Engine:
                         self.col_w = dict(base)
                         cands = [chosen] + [q for q in cands if q is not chosen]
                     for q in cands:
+                        is_greedy = chosen is not None and q is chosen
                         self.ptrs = dict(ptrs)
                         self.col_w = dict(base)
                         if self.short_text_end(q):
@@ -1915,8 +1916,7 @@ class Engine:
                         nptrs.update(q["ptrs"])
                         if q["b"] == p0 and nptrs == ptrs:
                             continue
-                        child = (brk + self.page_breaks(q), cost + self.page_cost(q), q["b"], nptrs, q, way, key,
-                                 greedy and chosen is not None and q is cands[0] and cands[0] is chosen)
+                        child = (brk + self.page_breaks(q), cost + self.page_cost(q), q["b"], nptrs, q, way, key, is_greedy)
                         ck = (q["b"], tuple(sorted(nptrs.items())), tuple(sorted(q["state"][0].items())), q["state"][2])
                         old = children.get(ck)
                         if old is None or (child[0], child[1]) < (old[0], old[1]):
