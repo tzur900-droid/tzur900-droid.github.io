@@ -54,9 +54,9 @@ TAIL_LINES = 6
 # become a little smaller (one of PLAIN_SCALES, the least that saves the page)
 PLAIN_FEW = 0.3
 PLAIN_SCALES = (0.97, 0.94, 0.91)
-# a verse's number in the text, and what is in parentheses in a commentary: their size
-LABEL_K = 0.8
-PAREN_K = 0.85
+# a verse's number in the text, and what is in parentheses inside a commentary (a source): their size
+LABEL_K = 0.72
+PAREN_K = 0.78
 # the letter (פ / ס) at the end of an open / a closed section
 SECTION_FONT = "David Libre"
 
@@ -510,9 +510,10 @@ class Engine:
                 bold = base.with_bold(True)
                 j = e["j"]
                 # (the verse's number never ends a line: it goes with the first word of its passage)
-                # what is in parentheses (a source, the verse's number) is a little smaller
+                # what is in parentheses inside the passage (a source) is a little smaller; the
+                # number of the verse it is on, "(יא)", is not
                 small, sbold = base.scaled(PAREN_K), bold.scaled(PAREN_K)
-                lab = sbold if e["label"].startswith("(") else bold
+                lab = bold
                 ws = [Word(e["label"], lab, width(lab, e["label"]), ("L", j), glue=True)] if e["label"] else []
                 depth = 0
                 for k, (t, b) in enumerate(e["tokens"]):
