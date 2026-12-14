@@ -78,6 +78,7 @@ DEFAULTS = {
     "parashaInline": False,  # a parasha doesn't open a page: its name goes in the margin (with marginMarks)
     "noteLineHeight": 0,     # the line spacing of the commentaries (0 = from lineHeight)
     "marginMarks": False,    # the parasha and the aliyot in the outer margin, by the line where they begin
+    "spreadSame": False,     # the two pages that open together have the same columns (the left one those of the right)
     # the cover (a separate PDF: back, spine and front in one spread, with bleed)
     "coverPalette": "bordeaux",  # a key of cover.PALETTES, or "custom" (coverBg / coverInk)
     "coverBg": "#5e1a24",
