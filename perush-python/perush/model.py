@@ -79,6 +79,7 @@ DEFAULTS = {
     "noteLineHeight": 0,     # the line spacing of the commentaries (0 = from lineHeight)
     "marginMarks": False,    # the parasha and the aliyot in the outer margin, by the line where they begin
     "spreadSame": False,     # the two pages that open together have the same columns (the left one those of the right)
+    "fixedCols": False,      # every page has the same columns (and the same spaces between the words of the text)
     # the cover (a separate PDF: back, spine and front in one spread, with bleed)
     "coverPalette": "bordeaux",  # a key of cover.PALETTES, or "custom" (coverBg / coverInk)
     "coverBg": "#5e1a24",

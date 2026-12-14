@@ -1838,16 +1838,21 @@ class Engine:
         prev = self.pages[-1] if self.pages else None
         if not prev or not prev[0].get("col_w"):
             return None
-        return dict(prev[0]["col_w"])
+        st = prev[0].get("state")
+        return dict(prev[0]["col_w"]), (st[2] if st else 1.0)
 
     def _decide(self, pos, pre, base):
         pinned = self.spread_pinned()
+        if self.P.get("fixedCols") and self.sides:
+            pinned = (dict(base), 1.0)      # every page the same columns and the same spaces
         if pinned is not None:
-            base = pinned
+            # (and the spaces between the words of the text as set on the page beside it)
+            base, self.text_tight = pinned
         self.col_w = dict(base)
         best = self.search_page(pos, pre)
         if pinned is not None:
             self.col_w = dict(base)
+            self.text_tight = 1.0
             best["col_w"] = dict(base)
             return best
         # the translation of every verse on the page begins on the page. In this order:
@@ -2395,7 +2400,7 @@ class Engine:
         start = dict(best["state"][0])
         self.col_w = dict(start)
         found = mend(best)
-        if found is None and self.sides and self.spread_pinned() is None:
+        if found is None and self.sides and self.spread_pinned() is None and not self.P.get("fixedCols"):
             for step in (-1, 1, -2, 2, -3, 3, -4, 4):
                 for c in self.sides:
                     top = AUTO_MAX if self.comms[c]["autoW"] else base[c] + 3
