@@ -1991,6 +1991,17 @@ class Engine:
             base, self.text_tight = pinned
             self.col_w = dict(base)
             best = self.search_page(pos, pre)
+            if self.page_unstarted(best) and not best["at_end"] and not self.P.get("fixedCols"):
+                # the translation of a verse would not begin here: less text on the page (it
+                # ends at the end of a verse before), the columns still those of the page beside it
+                g0, b = self.g_of(pos), best["b"]
+                for v in range(b[0] if b[1] else b[0] - 1, max(pos[0], b[0] - 4), -1):
+                    if self.g_of((v, 0)) <= g0:
+                        break
+                    q = self.compose(pos, (v, 0), False, pre)
+                    if q["top_fits"] and q.get("start_ok", True) and not self.page_unstarted(q) and self.fills(q):
+                        best = q
+                        break
             self.col_w = dict(base)
             self.text_tight = 1.0
             best["col_w"] = dict(base)
