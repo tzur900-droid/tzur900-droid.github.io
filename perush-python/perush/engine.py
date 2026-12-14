@@ -1901,6 +1901,9 @@ class Engine:
                     g = self.decide(p0, pr, base)
                     gb = self.page_breaks(g)
                     cands = [g] + [q for q in self.variants(p0, pr, g) if self.page_breaks(q) <= gb]
+                    free = self.free_alt(p0, pr, base, g)
+                    if free is not None:
+                        cands.append(free)
                     chosen = None
                     if greedy:
                         chosen = self.choose(p0, pr, base)
@@ -1973,7 +1976,8 @@ class Engine:
         """With spreadSame: the second page of a spread (the left one) has the columns of
         the page beside it, so that the two pages that open together look the same. Returns
         those widths, or None."""
-        if not self.P.get("spreadSame") or not self.sides or (len(self.pages) + self.parity) % 2 != 1:
+        if (not self.P.get("spreadSame") or not self.sides or (len(self.pages) + self.parity) % 2 != 1
+                or getattr(self, "spread_free", False)):
             return None
         prev = self.pages[-1] if self.pages else None
         if not prev or not prev[0].get("col_w"):
@@ -1987,7 +1991,6 @@ class Engine:
             pinned = (dict(base), 1.0)      # every page the same columns and the same spaces
         if pinned is not None:
             # (and the spaces between the words of the text as set on the page beside it)
-            free = base
             base, self.text_tight = pinned
             self.col_w = dict(base)
             best = self.search_page(pos, pre)
@@ -2005,11 +2008,7 @@ class Engine:
             self.col_w = dict(base)
             self.text_tight = 1.0
             best["col_w"] = dict(base)
-            if not self.page_unstarted(best) or self.P.get("fixedCols"):
-                return best
-            # the translation of a verse would not begin on its page: that rule comes first,
-            # the page's columns are its own
-            base = free
+            return best
         self.col_w = dict(base)
         best = self.search_page(pos, pre)
         # the translation of every verse on the page begins on the page. In this order:
@@ -2106,7 +2105,8 @@ class Engine:
         g = self.decide(pos, pre, base)
         cost = self.page_cost(g) + self.look(g, base)
         if cost >= GOOD:
-            for q in self.variants(pos, pre, g):
+            free = self.free_alt(pos, pre, base, g)
+            for q in self.variants(pos, pre, g) + ([free] if free is not None else []):
                 c1 = self.page_cost(q)
                 if c1 + 0.0 >= cost - MARGIN:
                     continue
@@ -2120,6 +2120,23 @@ class Engine:
         if self.thin_text(g):
             g["thin_ok"] = True
         return g
+
+    def free_alt(self, pos, pre, base, g):
+        """A left page with the columns of the page beside it whose translation of a verse
+        would not begin on it: the same page with columns of its own (a known exception to
+        spreadSame, scored by page_cost; taken only when nothing better is found)."""
+        if self.spread_pinned() is None or self.P.get("fixedCols") or not self.page_unstarted(g):
+            return None
+        self.spread_free = True
+        try:
+            q = self.decide(pos, pre, base)
+        finally:
+            self.spread_free = False
+            self.col_w = dict(base)
+        if q is g or self.page_unstarted(q):
+            return None
+        q["spread_free"] = True
+        return q
 
     def look(self, r, base, depth=LOOK_AHEAD):
         """The cost of the pages that would follow r (as the rules give them directly)."""
@@ -2192,6 +2209,8 @@ class Engine:
             c += 3.5e5 if line is not None and line.natural < line.width * 0.6 else 5e3
         if r["state"][3] and not r["sections"]:
             c += 1e5                   # an empty page
+        if r.get("spread_free"):
+            c += 2e5                   # a left page whose columns are not those of the page beside it
         spare = self.contentH - self.total_h(r)
         if not r["at_end"]:
             # a hole in the middle of a parasha is the worst of all (RULES.md, rule 7)
