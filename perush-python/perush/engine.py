@@ -1958,7 +1958,9 @@ class Engine:
     def decide(self, pos, pre, base):
         """The page the rules give directly, starting at pos with the column widths base.
         Kept: the page looked at ahead is the page decided when its turn comes."""
-        key = (pos, id(pre), tuple(sorted(self.ptrs.items())), tuple(sorted(base.items())), (len(self.pages) + self.parity) % 2)
+        pin = self.spread_pinned()
+        pin = (tuple(sorted(pin[0].items())), pin[1]) if pin else None
+        key = (pos, id(pre), tuple(sorted(self.ptrs.items())), tuple(sorted(base.items())), (len(self.pages) + self.parity) % 2, pin)
         hit = self.decided.get(key)
         if hit is None:
             hit = self._decide(pos, pre, base)
@@ -2108,7 +2110,8 @@ class Engine:
             return 0.0
         saved = dict(self.ptrs)
         self.ptrs.update(r["ptrs"])
-        self.pages.append(None)        # (the side of the next page)
+        # (the side of the next page, and the widths it keeps on the left of a spread)
+        self.pages.append(({"col_w": dict(r["state"][0]), "state": r["state"]}, None, None))
         try:
             nxt = self.decide(r["b"], None, base)
             return self.page_cost(nxt) + self.look(nxt, base, depth - 1)
