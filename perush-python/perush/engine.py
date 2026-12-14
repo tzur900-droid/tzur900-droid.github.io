@@ -2640,22 +2640,38 @@ class Engine:
         start = dict(best["state"][0])
         self.col_w = dict(start)
         found = mend(best)
-        if found is None and self.sides and self.spread_pinned() is None and not self.P.get("fixedCols"):
-            for step in (-1, 1, -2, 2, -3, 3, -4, 4):
-                for c in self.sides:
-                    top = AUTO_MAX if self.comms[c]["autoW"] else base[c] + 3
-                    low = AUTO_MIN if self.comms[c]["autoW"] else base[c] - 6
-                    self.col_w[c] = min(top, max(low, start.get(c, base[c]) + step))
-                cand = self.search_page(pos, pre)
-                found = cand if ok(cand) else mend(cand)
-                if found is not None:
-                    break
+        pinned = self.spread_pinned() is not None
+        if found is None and self.sides and not self.P.get("fixedCols"):
+            # a page held to its spread's widths gives them up only for this (a word or two
+            # alone on the text's last line is worse than a spread that differs a little)
+            self.spread_free = pinned
+            try:
+                found = self.short_end_widths(pos, pre, base, start, ok, mend)
+            finally:
+                self.spread_free = False
+            if found is not None:
+                found["col_w"] = dict(found["state"][0])
+                if pinned:
+                    found["spread_free"] = True
         self.col_w = dict(base)
         if found is None:
             best["short_ok"] = True       # no other way keeps the stronger rules: a known exception
             return best
         found.setdefault("state", best["state"])
         return found
+
+    def short_end_widths(self, pos, pre, base, start, ok, mend):
+        """fix_short_end with the translation column a little narrower or wider."""
+        for step in (-1, 1, -2, 2, -3, 3, -4, 4):
+            for c in self.sides:
+                top = AUTO_MAX if self.comms[c]["autoW"] else base[c] + 3
+                low = AUTO_MIN if self.comms[c]["autoW"] else base[c] - 6
+                self.col_w[c] = min(top, max(low, start.get(c, base[c]) + step))
+            cand = self.search_page(pos, pre)
+            found = cand if ok(cand) else mend(cand)
+            if found is not None:
+                return found
+        return None
 
     def absorb_tail(self, lst, frm, budget, next_sec, page):
         """A haftara whose last few lines would be left alone on the next page (at the end of
