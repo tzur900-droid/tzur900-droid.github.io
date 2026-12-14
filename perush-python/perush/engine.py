@@ -1845,8 +1845,10 @@ class Engine:
         return (pos, tuple(sorted(self.ptrs.items())), (len(self.pages) + self.parity) % 2, pin)
 
     def page_breaks(self, q):
-        """How many rules a page breaks (a known exception of the check)."""
-        return int(self.page_cost(q) >= 1e5) + int(bool(self.short_text_end(q)))
+        """How badly a page breaks the rules, by their weight in page_cost (a translation not
+        begun weighs more than a commentary put off, which weighs more than a left page with
+        columns of its own); a short line at the end of the text counts one."""
+        return int(self.page_cost(q) // 1e5) + int(bool(self.short_text_end(q)))
 
     def progress_of(self, pos, ptrs):
         """How much of the parasha is set by the time the text is at pos and the commentaries
@@ -1994,17 +1996,6 @@ class Engine:
             base, self.text_tight = pinned
             self.col_w = dict(base)
             best = self.search_page(pos, pre)
-            if self.page_unstarted(best) and not best["at_end"] and not self.P.get("fixedCols"):
-                # the translation of a verse would not begin here: less text on the page (it
-                # ends at the end of a verse before), the columns still those of the page beside it
-                g0, b = self.g_of(pos), best["b"]
-                for v in range(b[0] if b[1] else b[0] - 1, max(pos[0], b[0] - 4), -1):
-                    if self.g_of((v, 0)) <= g0:
-                        break
-                    q = self.compose(pos, (v, 0), False, pre)
-                    if q["top_fits"] and q.get("start_ok", True) and not self.page_unstarted(q) and self.fills(q):
-                        best = q
-                        break
             self.col_w = dict(base)
             self.text_tight = 1.0
             best["col_w"] = dict(base)
