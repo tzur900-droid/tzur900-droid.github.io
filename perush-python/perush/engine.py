@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from .model import dh_only, entry_tokens, heb, page_mm, para_break, parse_comm, parse_main
-from .textlayout import (PT_PER_MM, Line, Style, Word, break_lines, even_lines, full_width, justify_spacing, space, split_maqaf, width,
+from .textlayout import (PT_PER_MM, Line, Style, Word, break_lines, even_lines, full_width, justify_spacing, letter_h, space, split_maqaf, width,
                          words_of)
 
 EPS = 0.01
@@ -51,6 +51,9 @@ TAIL_LINES = 6
 # become a little smaller (one of PLAIN_SCALES, the least that saves the page)
 PLAIN_FEW = 0.3
 PLAIN_SCALES = (0.97, 0.94, 0.91)
+# a verse's number in the text, and what is in parentheses in a commentary: their size
+LABEL_K = 0.8
+PAREN_K = 0.85
 # the letter (פ / ס) at the end of an open / a closed section
 SECTION_FONT = "David Libre"
 
@@ -297,6 +300,9 @@ class Engine:
         self.note_k = float(P.get("noteLineHeight") or 0) or max(1.2, P["lineHeight"] - 0.12)
         self.main = Style(P["mainFont"], P["mainSize"])
         self.main_lh = P["mainSize"] * self.lh_k
+        # a verse's number: a little smaller than the text, bold, in the middle of the letters' height
+        self.label_st = self.main.scaled(LABEL_K, bold=True)
+        self.label_dy = (letter_h(self.main) - letter_h(self.label_st)) / 2
         self.head_style = Style(P["mainFont"], 9.0)
         self.head_h = (9.0 * 1.3 + 1 * PT_PER_MM + 2 * PT_PER_MM) if P["header"] else 0.0
         self.min_text_h = P["minLines"] * self.main_lh - 1
@@ -424,7 +430,8 @@ class Engine:
                 para.append(Word(t, ast, width(ast, t), ("l", i), glue=True))
             if P["numbers"] and frm == 0:
                 # the verse's number goes with its first word, never alone at the end of a line
-                para.append(Word(it["label"], bold, width(bold, it["label"]), ("l", i), glue=True))
+                lst_ = self.label_st
+                para.append(Word(it["label"], lst_, width(lst_, it["label"]), ("l", i), glue=True, dy=self.label_dy))
             para.extend(self.item_words(i, it)[frm:to])
             und = []
             if to == len(it["words"]) and it["idx"] >= 0:
@@ -500,9 +507,15 @@ class Engine:
                 bold = base.with_bold(True)
                 j = e["j"]
                 # (the verse's number never ends a line: it goes with the first word of its passage)
-                ws = [Word(e["label"], bold, width(bold, e["label"]), ("L", j), glue=True)] if e["label"] else []
+                # what is in parentheses (a source, the verse's number) is a little smaller
+                small, sbold = base.scaled(PAREN_K), bold.scaled(PAREN_K)
+                lab = sbold if e["label"].startswith("(") else bold
+                ws = [Word(e["label"], lab, width(lab, e["label"]), ("L", j), glue=True)] if e["label"] else []
+                depth = 0
                 for k, (t, b) in enumerate(e["tokens"]):
-                    st = bold if b else base
+                    inside = depth > 0 or t.startswith("(")
+                    depth = max(0, depth + t.count("(") - t.count(")"))
+                    st = (sbold if b else small) if inside else (bold if b else base)
                     ws.append(Word(t, st, width(st, t), (j, k)))
                 if self.para_break[c] and len(ws) > (1 if e["label"] else 0):
                     ws[-1] = replace(ws[-1], brk=True)     # each passage a paragraph of its own
@@ -1599,8 +1612,7 @@ class Engine:
             st = self.main.with_bold(bold)
             nw = Word(t, st, width(st, t))
             if b[1] == 0 and self.P["numbers"]:
-                bst = self.main.with_bold(True)
-                nw.w += width(bst, nxt["label"]) + space(self.main)
+                nw.w += width(self.label_st, nxt["label"]) + space(self.main)
             if not last.fits_more(nw):
                 return g
         # a line that is nearly full is simply justified to the full width
@@ -1817,9 +1829,27 @@ class Engine:
             self.decided[key] = hit
         return hit
 
+    def spread_pinned(self):
+        """With spreadSame: the second page of a spread (the left one) has the columns of
+        the page beside it, so that the two pages that open together look the same. Returns
+        those widths, or None."""
+        if not self.P.get("spreadSame") or not self.sides or (len(self.pages) + self.parity) % 2 != 1:
+            return None
+        prev = self.pages[-1] if self.pages else None
+        if not prev or not prev[0].get("col_w"):
+            return None
+        return dict(prev[0]["col_w"])
+
     def _decide(self, pos, pre, base):
+        pinned = self.spread_pinned()
+        if pinned is not None:
+            base = pinned
         self.col_w = dict(base)
         best = self.search_page(pos, pre)
+        if pinned is not None:
+            self.col_w = dict(base)
+            best["col_w"] = dict(base)
+            return best
         # the translation of every verse on the page begins on the page. In this order:
         # a wider column (within its limit), a little more room between the words of the
         # text, the rest of the translation under the text, and last less text
@@ -2365,7 +2395,7 @@ class Engine:
         start = dict(best["state"][0])
         self.col_w = dict(start)
         found = mend(best)
-        if found is None and self.sides:
+        if found is None and self.sides and self.spread_pinned() is None:
             for step in (-1, 1, -2, 2, -3, 3, -4, 4):
                 for c in self.sides:
                     top = AUTO_MAX if self.comms[c]["autoW"] else base[c] + 3

@@ -151,6 +151,7 @@ class Word:
     glue: bool = False  # never the last word of a line (it belongs with the word after it)
     join: bool = False  # ends with a maqaf: no space after it (a line may still end with it)
     brk: bool = False   # ends its paragraph: the next word begins a new line (this line is centered)
+    dy: float = 0.0     # raised this much above the line's baseline (a verse's number, in the middle of the letters)
 
 
 MAQAF = "\u05be"
@@ -183,7 +184,7 @@ def split_maqaf(words):
         parts = [x for x in re.split("(?<=" + MAQAF + ")", w.text) if x]
         for k, part in enumerate(parts):
             out.append(Word(part, w.style, width(w.style, part), w.ref, w.glue if k == len(parts) - 1 else False,
-                            join=k < len(parts) - 1, brk=w.brk and k == len(parts) - 1))
+                            join=k < len(parts) - 1, brk=w.brk and k == len(parts) - 1, dy=w.dy))
     return out
 
 
@@ -377,3 +378,8 @@ def even_lines(lines, slack=10):
         l.words = ws
         l.natural = sum(w.w for w in ws) + sum(gap_after(w, s) for w in ws[:-1])
     return True
+
+
+def letter_h(st):
+    """The height of the letters of a style (of a ה: no part above or below the line)."""
+    return metrics(st).tightBoundingRect("\u05d4").height()
