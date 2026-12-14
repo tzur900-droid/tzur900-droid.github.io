@@ -38,6 +38,9 @@ LOOSE = 1.12
 # way to end a page is taken only if it does better by MARGIN
 GOOD, MARGIN = 60.0, 25.0
 LOOK_AHEAD = 2      # how many pages ahead each page looks
+# the fewest pages for a parasha: how many ways of setting it are kept at each page, and how
+# many pages beyond the shortest way are still looked at (for a way that keeps more rules)
+BEAM, BEAM_EXTRA = 6, 1
 GM_STRETCH = 0.2    # a Talmud page: how much more room each line may take to fill the page
 MIN_START_ROWS = 3  # a commentary under another doesn't begin at the foot of a page with fewer rows
 # a haftara whose end takes no more than this share of its last page: the next parasha begins
@@ -1734,6 +1737,7 @@ class Engine:
         self.pre = None
         pos = (0, 0)
         guard = 0
+        plan, replans = None, 0
 
         def pending():
             return pos[0] < len(self.items) or any(not self.done(c, p) for c, p in self.ptrs.items())
@@ -1742,7 +1746,20 @@ class Engine:
             guard += 1
             self.tick()
             base = dict(self.col_w)
-            best = self.choose(pos, pre, base)
+            best = None
+            if self.P.get("minPages", True):
+                key = self.plan_key(pos)
+                if (not plan or plan[0][0] != key) and replans < 4:
+                    replans += 1
+                    plan = self.plan_pages(pos, pre, base)
+                if plan and plan[0][0] == key:
+                    best = plan.pop(0)[1]
+                    if best.get("late_v"):
+                        best["late_ok"] = True
+                    if self.thin_text(best):
+                        best["thin_ok"] = True
+            if best is None:
+                best = self.choose(pos, pre, base)
             if pre and pre.get("tail") and (best.get("late_v") or best.get("deferred") or not best["sections"]):
                 # the new parasha under the end of the haftara can't have its commentaries begin
                 # with it there: the end of the haftara keeps its page, the parasha opens the next
@@ -1816,6 +1833,108 @@ class Engine:
             if stuck:
                 self.warnings.append("חלק מהטקסט לא נכנס לעמוד (פסוק או פירוש ארוך מעמוד שלם). הקטינו את הגופן.")
                 break
+
+    # ------------------------------------------------------------ the fewest pages
+
+    def plan_key(self, pos):
+        """What the page that begins at pos depends on: where the text and each commentary
+        go on from, the side of the page, and (on the right of a spread) the widths it keeps."""
+        pin = self.spread_pinned()
+        pin = (tuple(sorted(pin[0].items())), pin[1]) if pin else None
+        return (pos, tuple(sorted(self.ptrs.items())), (len(self.pages) + self.parity) % 2, pin)
+
+    def page_breaks(self, q):
+        """How many rules a page breaks (a known exception of the check)."""
+        return int(self.page_cost(q) >= 1e5) + int(bool(self.short_text_end(q)))
+
+    def progress_of(self, pos, ptrs):
+        """How much of the parasha is set by the time the text is at pos and the commentaries
+        at ptrs (as area: the words, by the size of their letters)."""
+        if getattr(self, "_cum_items", None) is not self.items:
+            self._cum_items = self.items
+            self._cum = {}
+            for c, st in self.streams.items():
+                acc, t = [], 0
+                for e in st:
+                    acc.append(t)
+                    t += len(e["tokens"]) + 1
+                acc.append(t)
+                self._cum[c] = acc
+        n = self.g_of(pos) * self.main.size ** 2
+        for c, p in ptrs.items():
+            acc = self._cum[c]
+            n += (acc[min(p[0], len(acc) - 1)] + p[1]) * self.style[c].size ** 2
+        return n
+
+    def plan_pages(self, pos, pre, base):
+        """Set the rest of the parasha from pos in the fewest pages: each page may end as the
+        rules give it or in any other way (variants) that breaks no more rules; the ways are
+        followed together, page by page, keeping the BEAM best at each page. Of the ways
+        that finish, the one that breaks the fewest rules, then has the fewest pages, then
+        the least cost. Returns [(plan_key, page)] of the pages."""
+        saved_ptrs, saved_w, n0 = dict(self.ptrs), dict(self.col_w), len(self.pages)
+        end_all = lambda ptrs: all(self.done(c, p) for c, p in ptrs.items())
+        # a way: (breaks, cost, pos, ptrs, last page, link to the way before, key of the page)
+        layer = [(0, 0.0, pos, dict(self.ptrs), None, None, None)]
+        finished, first_done, depth = [], None, 0
+        try:
+            while layer and depth < 600:
+                depth += 1
+                if first_done is not None and depth > first_done + BEAM_EXTRA:
+                    break
+                children = {}
+                for way in layer:
+                    brk, cost, p0, ptrs, last, _, _ = way
+                    del self.pages[n0:]
+                    if depth > 1:
+                        self.pages.extend([None] * (depth - 2))
+                        self.pages.append(({"col_w": dict(last["state"][0]), "state": last["state"]}, None, None))
+                    self.ptrs = dict(ptrs)
+                    self.col_w = dict(base)
+                    key = self.plan_key(p0)
+                    if len(self.memo) > 6000:
+                        self.memo.clear()
+                    pr = pre if depth == 1 else None
+                    g = self.decide(p0, pr, base)
+                    gb = self.page_breaks(g)
+                    cands = [g] + [q for q in self.variants(p0, pr, g) if self.page_breaks(q) <= gb]
+                    for q in cands:
+                        self.ptrs = dict(ptrs)
+                        self.col_w = dict(base)
+                        if self.short_text_end(q):
+                            q = self.fix_short_end(p0, pr, base, q)
+                            self.col_w = dict(base)
+                        nptrs = dict(ptrs)
+                        nptrs.update(q["ptrs"])
+                        if q["b"] == p0 and nptrs == ptrs:
+                            continue
+                        child = (brk + self.page_breaks(q), cost + self.page_cost(q), q["b"], nptrs, q, way, key)
+                        ck = (q["b"], tuple(sorted(nptrs.items())), tuple(sorted(q["state"][0].items())), q["state"][2])
+                        old = children.get(ck)
+                        if old is None or (child[0], child[1]) < (old[0], old[1]):
+                            children[ck] = child
+                nxt = []
+                for child in children.values():
+                    if child[2][0] >= len(self.items) and end_all(child[3]):
+                        finished.append((child[0], depth, child[1], child))
+                        if first_done is None:
+                            first_done = depth
+                    else:
+                        nxt.append(child)
+                nxt.sort(key=lambda w: (w[0], -self.progress_of(w[2], w[3]), w[1]))
+                layer = nxt[:BEAM]
+        finally:
+            del self.pages[n0:]
+            self.ptrs, self.col_w = saved_ptrs, saved_w
+        if not finished:
+            return None
+        way = min(finished, key=lambda f: f[:3])[3]
+        out = []
+        while way is not None and way[4] is not None:
+            out.append((way[6], way[4]))
+            way = way[5]
+        out.reverse()
+        return out
 
     def decide(self, pos, pre, base):
         """The page the rules give directly, starting at pos with the column widths base.
