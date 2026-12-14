@@ -20,7 +20,6 @@ Fonts never change size. On every page:
 Everything is measured in points and laid out line by line, so heights are exact.
 """
 import math
-import os
 import re
 import time
 from dataclasses import dataclass, field, replace
@@ -1948,8 +1947,6 @@ class Engine:
             self.ptrs, self.col_w = saved_ptrs, saved_w
         if not finished:
             return None
-        if os.environ.get("MPDBG"):
-            print("finished", sorted((f[0], f[1], round(f[2]), round(f[3])) for f in finished)[:8], flush=True)
         way = min(finished, key=lambda f: f[:4])[4]
         out = []
         while way is not None and way[4] is not None:
