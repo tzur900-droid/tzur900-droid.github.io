@@ -1987,14 +1987,20 @@ class Engine:
             pinned = (dict(base), 1.0)      # every page the same columns and the same spaces
         if pinned is not None:
             # (and the spaces between the words of the text as set on the page beside it)
+            free = base
             base, self.text_tight = pinned
-        self.col_w = dict(base)
-        best = self.search_page(pos, pre)
-        if pinned is not None:
+            self.col_w = dict(base)
+            best = self.search_page(pos, pre)
             self.col_w = dict(base)
             self.text_tight = 1.0
             best["col_w"] = dict(base)
-            return best
+            if not self.page_unstarted(best) or self.P.get("fixedCols"):
+                return best
+            # the translation of a verse would not begin on its page: that rule comes first,
+            # the page's columns are its own
+            base = free
+        self.col_w = dict(base)
+        best = self.search_page(pos, pre)
         # the translation of every verse on the page begins on the page. In this order:
         # a wider column (within its limit), a little more room between the words of the
         # text, the rest of the translation under the text, and last less text
