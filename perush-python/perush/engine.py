@@ -1875,7 +1875,9 @@ class Engine:
         saved_ptrs, saved_w, n0 = dict(self.ptrs), dict(self.col_w), len(self.pages)
         end_all = lambda ptrs: all(self.done(c, p) for c, p in ptrs.items())
         # a way: (breaks, cost, pos, ptrs, last page, link to the way before, key of the page)
-        layer = [(0, 0.0, pos, dict(self.ptrs), None, None, None)]
+        # the way the pages are chosen one by one (choose) is always kept: the way found
+        # never breaks more rules than it
+        layer = [(0, 0.0, pos, dict(self.ptrs), None, None, None, True)]
         finished, first_done, depth = [], None, 0
         try:
             while layer and depth < 600:
@@ -1884,7 +1886,7 @@ class Engine:
                     break
                 children = {}
                 for way in layer:
-                    brk, cost, p0, ptrs, last, _, _ = way
+                    brk, cost, p0, ptrs, last, _, _, greedy = way
                     del self.pages[n0:]
                     if depth > 1:
                         self.pages.extend([None] * (depth - 2))
@@ -1898,6 +1900,11 @@ class Engine:
                     g = self.decide(p0, pr, base)
                     gb = self.page_breaks(g)
                     cands = [g] + [q for q in self.variants(p0, pr, g) if self.page_breaks(q) <= gb]
+                    chosen = None
+                    if greedy:
+                        chosen = self.choose(p0, pr, base)
+                        self.col_w = dict(base)
+                        cands = [chosen] + [q for q in cands if q is not chosen]
                     for q in cands:
                         self.ptrs = dict(ptrs)
                         self.col_w = dict(base)
@@ -1908,11 +1915,16 @@ class Engine:
                         nptrs.update(q["ptrs"])
                         if q["b"] == p0 and nptrs == ptrs:
                             continue
-                        child = (brk + self.page_breaks(q), cost + self.page_cost(q), q["b"], nptrs, q, way, key)
+                        child = (brk + self.page_breaks(q), cost + self.page_cost(q), q["b"], nptrs, q, way, key,
+                                 greedy and chosen is not None and q is cands[0] and cands[0] is chosen)
                         ck = (q["b"], tuple(sorted(nptrs.items())), tuple(sorted(q["state"][0].items())), q["state"][2])
                         old = children.get(ck)
                         if old is None or (child[0], child[1]) < (old[0], old[1]):
+                            if old is not None and old[7]:
+                                child = child[:7] + (True,)
                             children[ck] = child
+                        elif child[7]:
+                            children[ck] = old[:7] + (True,)
                 nxt = []
                 for child in children.values():
                     if child[2][0] >= len(self.items) and end_all(child[3]):
@@ -1923,6 +1935,7 @@ class Engine:
                         nxt.append(child)
                 nxt.sort(key=lambda w: (w[0], -self.progress_of(w[2], w[3]), w[1]))
                 layer = nxt[:BEAM]
+                layer += [w for w in nxt[BEAM:] if w[7]]
         finally:
             del self.pages[n0:]
             self.ptrs, self.col_w = saved_ptrs, saved_w
