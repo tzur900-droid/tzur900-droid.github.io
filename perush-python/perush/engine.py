@@ -34,6 +34,8 @@ AUTO_MIN, AUTO_MAX = 20.0, 40.0
 # a little more room between the words of the text (not seen), so that it reaches further
 # down beside a long translation
 LOOSE = 1.12
+# fixedLeading: the most a commentary's lines open (times their normal spacing)
+LEAD_CAP = 1.25
 # looking ahead: a page and the next with a cost under GOOD are taken as they are; another
 # way to end a page is taken only if it does better by MARGIN
 GOOD, MARGIN = 60.0, 25.0
@@ -1005,7 +1007,12 @@ class Engine:
             return False
         spare = self.contentH - self.total_h(r)
         rows = sum(self.sec_rows(s) * s["nlh"] for s in r["sections"])
-        return spare > 0.5 + 0.3 * rows
+        return spare > 0.5 + self.comm_headroom(r["sections"]) * rows
+
+    def comm_headroom(self, secs):
+        """fixedLeading: by how much (a share of their spacing) the commentaries' lines may
+        still open together, so that none opens past LEAD_CAP times its normal spacing."""
+        return max(0.0, min([LEAD_CAP * self.note_lh[s["c"]] / s["nlh"] - 1 for s in secs] or [0.0]))
 
     def fills(self, r):
         """Whether the page comes out without a hole: the room left can be spread over its
@@ -1456,7 +1463,7 @@ class Engine:
             # whose spacing then differs a little: page_cost weighs it)
             rows = sum(self.sec_rows(s) * s["nlh"] for s in secs)
             if spare > 0.5 and rows:
-                k = min(spare / rows, 0.3)
+                k = min(spare / rows, self.comm_headroom(secs))
                 for s in secs:
                     s["nlh"] *= 1 + k
                     s["h"] = self.sec_h(s)
@@ -1465,6 +1472,18 @@ class Engine:
             if spare <= 0.5:
                 return
             r["lead_open"] = True
+            # the commentaries are as open as they may be: only the text's lines take the rest
+            if pre := (r["pre"] if r["pre"] and "lines" in r["pre"] else None):
+                text += [l for l in pre["lines"] if l.kind == "p"]
+            total = sum(l.h for l in text)
+            if total and spare / total <= 0.25:
+                for l in text:
+                    l.h *= 1 + spare / total
+                if pre:
+                    pre["h"] = restack(pre["lines"])
+                self.recompute_top(r)
+                self.align_columns(r)
+            return
         # the end of a haftara above the text shares in it too
         pre = r["pre"] if r["pre"] and "lines" in r["pre"] else None
         if pre:
