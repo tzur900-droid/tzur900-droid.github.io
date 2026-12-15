@@ -38,6 +38,8 @@ LOOSE = 1.12
 LEAD_CAP = 1.25
 # ... and the most any line opens on a page that would keep a hole otherwise (checks: 1.3)
 LEAD_MAX = 1.29
+# how many rules a page breaks when its text goes on but ends on a short line (plan_pages)
+SHORT_END_BREAKS = 3
 # looking ahead: a page and the next with a cost under GOOD are taken as they are; another
 # way to end a page is taken only if it does better by MARGIN
 GOOD, MARGIN = 60.0, 25.0
@@ -1915,8 +1917,9 @@ class Engine:
     def page_breaks(self, q):
         """How badly a page breaks the rules, by their weight in page_cost (a translation not
         begun weighs more than a commentary put off, which weighs more than a left page with
-        columns of its own); a short line at the end of the text counts one."""
-        return int(self.page_cost(q) // 1e5) + int(bool(self.short_text_end(q)))
+        columns of its own); a short line at the end of the text counts SHORT_END_BREAKS (more
+        than a left page with columns of its own: a word or two alone shows more)."""
+        return int(self.page_cost(q) // 1e5) + SHORT_END_BREAKS * int(bool(self.short_text_end(q)))
 
     def progress_of(self, pos, ptrs):
         """How much of the parasha is set by the time the text is at pos and the commentaries
