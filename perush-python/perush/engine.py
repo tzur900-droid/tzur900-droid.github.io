@@ -2626,6 +2626,19 @@ class Engine:
             alt, _ = self.end_on_full_line(pos, g0, g, r, pre)
             if alt is not r and ok(alt):
                 return alt
+            # run on along the same line until it is no longer short (a short verse that ends
+            # there), though the line does not come out full
+            n_lines, run = len(r["text"]), None
+            for x in range(g + 1, min(self.total, g + 40) + 1):
+                q = self.compose(pos, self.pos(x), False, pre)
+                if not q["top_fits"] or len(q["text"]) != n_lines:
+                    break
+                if ok(q):
+                    run = q
+                if q["at_end"]:
+                    break
+            if run is not None:
+                return run
             x, cur = g, r
             for _ in range(3):
                 x2 = self.full_line_end(cur, g0, x)
