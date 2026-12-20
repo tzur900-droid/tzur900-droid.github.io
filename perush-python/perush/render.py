@@ -32,7 +32,7 @@ def draw_line(p, line, x_right, top):
     for k, w in enumerate(ws):
         x -= widths[k] if widths else w.w
         p.setFont(spaced_font(w.style, ls) if ls else qfont(w.style))
-        p.drawText(QPointF(x, baseline), w.text)
+        p.drawText(QPointF(x, baseline - getattr(w, "dy", 0.0)), w.text)
         if not getattr(w, "join", False):
             x -= gap
 

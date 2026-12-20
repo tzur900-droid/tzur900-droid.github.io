@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from .model import dh_only, entry_tokens, heb, page_mm, para_break, parse_comm, parse_main
-from .textlayout import (PT_PER_MM, Line, Style, Word, break_lines, even_lines, full_width, justify_spacing, space, split_maqaf, width,
+from .textlayout import (PT_PER_MM, Line, Style, Word, break_lines, even_lines, full_width, justify_spacing, letter_h, space, split_maqaf, width,
                          words_of)
 
 EPS = 0.01
@@ -34,19 +34,35 @@ AUTO_MIN, AUTO_MAX = 20.0, 40.0
 # a little more room between the words of the text (not seen), so that it reaches further
 # down beside a long translation
 LOOSE = 1.12
+# fixedLeading: the most a commentary's lines open (times their normal spacing)
+LEAD_CAP = 1.25
+# ... and the most any line opens on a page that would keep a hole otherwise (checks: 1.3)
+LEAD_MAX = 1.29
+# how many rules a page breaks when its text goes on but ends on a short line (plan_pages)
+SHORT_END_BREAKS = 3
 # looking ahead: a page and the next with a cost under GOOD are taken as they are; another
 # way to end a page is taken only if it does better by MARGIN
 GOOD, MARGIN = 60.0, 25.0
-LOOK_AHEAD = 1      # how many pages ahead each page looks
+LOOK_AHEAD = 2      # how many pages ahead each page looks
+# the fewest pages for a parasha: how many ways of setting it are kept at each page, and how
+# many pages beyond the shortest way are still looked at (for a way that keeps more rules)
+BEAM, BEAM_EXTRA = 6, 1
 GM_STRETCH = 0.2    # a Talmud page: how much more room each line may take to fill the page
 MIN_START_ROWS = 3  # a commentary under another doesn't begin at the foot of a page with fewer rows
 # a haftara whose end takes no more than this share of its last page: the next parasha begins
 # under it on that page, instead of on a new one
-HAFTARA_TAIL = 0.7
+HAFTARA_TAIL = 0.0
 # the most the lines of a haftara's last page may come closer, to take its last few lines
 TAIL_SQUEEZE = 0.1
 # a haftara's last page holds at least this many lines (when its lines can't all come up)
 TAIL_LINES = 6
+# a haftara whose last page would hold no more than this share of it: its letters and lines
+# become a little smaller (one of PLAIN_SCALES, the least that saves the page)
+PLAIN_FEW = 0.3
+PLAIN_SCALES = (0.97, 0.94, 0.91)
+# a verse's number in the text, and what is in parentheses inside a commentary (a source): their size
+LABEL_K = 0.72
+PAREN_K = 0.78
 # the letter (פ / ס) at the end of an open / a closed section
 SECTION_FONT = "David Libre"
 
@@ -64,6 +80,7 @@ class Frame:
     x_right: float
     top: float
     src: object = None   # where the lines come from: ("main", items) or ("comm", c), for clicks on the page
+    margin: bool = False  # a note in the outer margin (the parasha, the aliyah), outside the text area
 
 
 @dataclass
@@ -111,6 +128,24 @@ def layout_specs(specs, width_at, tight=1.0):
                     hi = mid
             if best is not None and best[-1].natural > ls[-1].natural:
                 ls = best
+        if (not sp.cut and len(ls) > 1 and sp.align == "justify" and len(ls[-1].words) == 1
+                and ls[-1].natural < 0.35 * ls[-1].width):
+            # a paragraph that ends with one word alone on its last line: the spaces between
+            # the words close up a little (never the letters) to take it into the line before
+            for k in (0.92, 0.85, 0.8):
+                l2 = break_lines(sp.words, sp.base, sp.lh, width_at, y, sp.align, tight * k)
+                if len(l2) < len(ls):
+                    ls = l2
+                    break
+            else:
+                # it doesn't fit: a word of the line before comes down to it (never one word alone)
+                prev, last = ls[-2], ls[-1]
+                if len(prev.words) >= 3 and not prev.words[-2].glue:
+                    w = prev.words.pop()
+                    last.words.insert(0, w)
+                    sp_w = space(sp.base)
+                    prev.natural = sum(x.w for x in prev.words) + sp_w * sum(1 for x in prev.words[:-1] if not x.join)
+                    last.natural = sum(x.w for x in last.words) + sp_w * sum(1 for x in last.words[:-1] if not x.join)
         for k, l in enumerate(ls):
             l.mt = sp.mt if k == 0 else 0.0
             l.mb = sp.mb if k == len(ls) - 1 else 0.0
@@ -146,6 +181,21 @@ def even_paragraphs(lines):
             run = []
 
 
+def pull_lone(lines):
+    """The last line of a paragraph that holds one short word alone: the word before it comes
+    down to it (never one word alone, RULES.md rule 8)."""
+    for k in range(1, len(lines)):
+        prev, last = lines[k - 1], lines[k]
+        if (getattr(last, "kind", "p") != "p" or getattr(prev, "kind", "p") != "p" or not last.last or prev.last
+                or len(last.words) != 1 or last.natural >= 0.35 * last.width or len(prev.words) < 3
+                or prev.words[-2].glue):
+            continue
+        w = prev.words.pop()
+        last.words.insert(0, w)
+        for l in (prev, last):
+            l.natural = sum(x.w for x in l.words) + space(l.base) * sum(1 for x in l.words[:-1] if not x.join)
+
+
 def flush_end(lines, fold=False):
     """A paragraph whose last line is short ends flush instead: its words are spread over its
     lines (the last one justified too), as long as no space opens wider than it was or than
@@ -174,7 +224,8 @@ def flush_end(lines, fold=False):
         ls[-1].force = True
         fits = all(sum(w.w for w in l.words) + sum(1 for w in l.words[:-1] if not w.join) * space(l.base) * 0.8
                    <= l.width + 0.01 for l in ls)
-        if (fits and sum(w.w for w in ls[-1].words) >= ls[-1].width * 0.5
+        lone = any(len(l.words) == 1 for l in ls[:-1])          # a word alone on a line (rule 8)
+        if (fits and not lone and sum(w.w for w in ls[-1].words) >= ls[-1].width * 0.5
                 and max(map(space_ratio, ls)) <= max(3.5, widest)):
             return True
         for l, ws in zip(ls, keep):
@@ -243,6 +294,8 @@ class Engine:
         self.m = P["margin"] * PT_PER_MM
         # a book is bound on its inner side: extra margin there (the pages alternate)
         self.gutter = float(P.get("gutter") or 0) * PT_PER_MM if P.get("bookMode") else 0.0
+        # in a volume of several books: whether the book's first page of text is a right-hand page
+        self.parity = int(P.get("pageParity") or 0) % 2
         self.W = self.page_w - 2 * self.m - self.gutter
         self.body_h = self.page_h - 2 * self.m
         # the dedication at the foot of the first page
@@ -253,14 +306,29 @@ class Engine:
         self.gap = P["colGap"] * PT_PER_MM
         self.sgap = P["sectionGap"] * PT_PER_MM
         self.lh_k = P["lineHeight"]
-        self.note_k = max(1.2, P["lineHeight"] - 0.12)
+        self.note_k = float(P.get("noteLineHeight") or 0) or max(1.2, P["lineHeight"] - 0.12)
         self.main = Style(P["mainFont"], P["mainSize"])
         self.main_lh = P["mainSize"] * self.lh_k
+        # a verse's number: a little smaller than the text, bold, in the middle of the letters' height
+        self.label_st = self.main.scaled(LABEL_K, bold=True)
+        self.label_dy = (letter_h(self.main) - letter_h(self.label_st)) / 2
         self.head_style = Style(P["mainFont"], 9.0)
         self.head_h = (9.0 * 1.3 + 1 * PT_PER_MM + 2 * PT_PER_MM) if P["header"] else 0.0
         self.min_text_h = P["minLines"] * self.main_lh - 1
 
         self.all_items, self.count = parse_main(P["main"])
+        if P.get("parashaInline"):
+            # the parashot run on without a page of their own: the name is marked in the margin
+            # by the parasha's first verse (marginMarks), and still heads the pages
+            items, mark = [], None
+            for it in self.all_items:
+                if it["type"] == "h" and not it["noComm"] and re.match(r"^פרש(ת|ה)\s", it["text"]):
+                    mark = it["text"]
+                    continue
+                if mark and it["type"] == "v":
+                    it["mark"], mark = mark, None
+                items.append(it)
+            self.all_items = items
         self.comms = P["comms"]
         self.parsed = {}
         for i, c in enumerate(self.comms):
@@ -282,10 +350,24 @@ class Engine:
         self.sides = [i for i, c in enumerate(self.comms) if c["place"] == "side" and not self.gm_mode]
         self.unders = [i for i, c in enumerate(self.comms) if c["place"] == "under"]
         self.bottoms = [i for i, c in enumerate(self.comms) if i not in self.sides + self.unders + self.gm]
+        # two commentaries "half" one after the other: side by side under the text (pair_take)
+        self.pair_of, self.pair_second = {}, set()
+        halves = [i for i in self.bottoms if self.comms[i]["place"] == "half"]
+        for a, b in zip(halves[::2], halves[1::2]):
+            self.pair_of[a] = b
+            self.pair_second.add(b)
         self.style = {i: Style(c["font"], float(c["size"])) for i, c in enumerate(self.comms)}
         self.dh_only = {i: dh_only(c) for i, c in enumerate(self.comms)}
         self.para_break = {i: para_break(c) for i, c in enumerate(self.comms)}
         self.side_lh = {i: self.comms[i]["size"] * self.lh_k for i in self.sides}
+        self.fixed_lead = bool(P.get("fixedLeading"))
+        if self.fixed_lead:
+            # the same spacing on every page: the text's lines as set, a translation's lines an
+            # exact part of them (two of its lines to a line of the text), so that its column
+            # always ends with the text beside it
+            for i in self.sides:
+                j = max(1, int(self.main_lh // (self.comms[i]["size"] * 1.1)))
+                self.side_lh[i] = self.main_lh / j
         self.note_lh = {i: self.comms[i]["size"] * self.note_k for i in self.bottoms + self.gm}
 
         labels = [it["label"] for it in self.all_items if it["type"] == "v" and not it["noComm"]]
@@ -358,14 +440,15 @@ class Engine:
                 mt = 1 * PT_PER_MM if it["noComm"] else 0.0
                 specs.append(Spec(hw, st, st.size * self.lh_k, "center", mt, 0.6 * PT_PER_MM if it["noComm"] else 0.0, kind="h"))
                 continue
-            if it.get("aliyah") and frm == 0:
+            if it.get("aliyah") and frm == 0 and not P.get("marginMarks"):
                 # the aliyah, small and bold, inside the text before its first verse
                 ast = self.main.scaled(0.68, bold=True)
                 t = f"({it['aliyah']})"
                 para.append(Word(t, ast, width(ast, t), ("l", i), glue=True))
             if P["numbers"] and frm == 0:
                 # the verse's number goes with its first word, never alone at the end of a line
-                para.append(Word(it["label"], bold, width(bold, it["label"]), ("l", i), glue=True))
+                lst_ = self.label_st
+                para.append(Word(it["label"], lst_, width(lst_, it["label"]), ("l", i), glue=True, dy=self.label_dy))
             para.extend(self.item_words(i, it)[frm:to])
             und = []
             if to == len(it["words"]) and it["idx"] >= 0:
@@ -393,7 +476,7 @@ class Engine:
 
     def item_words(self, i, it):
         """The words of a verse of the text (made once: they are measured with the text's style)."""
-        key = (id(it), i)   # its words know its place in the list (a haftara's verses, and the
+        key = (id(it), i, self.main.size)   # its words know its place in the list (a haftara's verses, and the
                             # whole book when the translation column is measured, are other lists)
         ws = self.iw_cache.get(key)
         if ws is None:
@@ -441,9 +524,16 @@ class Engine:
                 bold = base.with_bold(True)
                 j = e["j"]
                 # (the verse's number never ends a line: it goes with the first word of its passage)
-                ws = [Word(e["label"], bold, width(bold, e["label"]), ("L", j), glue=True)] if e["label"] else []
+                # what is in parentheses inside the passage (a source) is a little smaller; the
+                # number of the verse it is on, "(יא)", is not
+                small, sbold = base.scaled(PAREN_K), bold.scaled(PAREN_K)
+                lab = bold
+                ws = [Word(e["label"], lab, width(lab, e["label"]), ("L", j), glue=True)] if e["label"] else []
+                depth = 0
                 for k, (t, b) in enumerate(e["tokens"]):
-                    st = bold if b else base
+                    inside = depth > 0 or t.startswith("(")
+                    depth = max(0, depth + t.count("(") - t.count(")"))
+                    st = (sbold if b else small) if inside else (bold if b else base)
                     ws.append(Word(t, st, width(st, t), (j, k)))
                 if self.para_break[c] and len(ws) > (1 if e["label"] else 0):
                     ws[-1] = replace(ws[-1], brk=True)     # each passage a paragraph of its own
@@ -520,7 +610,7 @@ class Engine:
         always the inner side: the book opens on a left-hand page, whose inner side is
         the right, and the pages alternate from there."""
         if self.P.get("bookMode"):
-            return "right" if len(self.pages) % 2 == 0 else "left"
+            return "right" if (len(self.pages) + self.parity) % 2 == 0 else "left"
         return "right" if self.comms[c]["side"] == "right" else "left"
 
     def side_width(self, c):
@@ -544,7 +634,10 @@ class Engine:
     def title_h(self, c):
         if not self.P["names"]:
             return 0.0
-        return self.style[c].size * 1.05 * self.lh_k + 0.5 * PT_PER_MM
+        h = self.style[c].size * 1.05 * self.lh_k + 0.5 * PT_PER_MM
+        if self.fixed_lead and c in self.side_lh:
+            h = math.ceil(h / self.side_lh[c] - 0.01) * self.side_lh[c]     # (whole lines of the column)
+        return h
 
     def note_title_h(self, c):
         if not self.P["names"]:
@@ -561,6 +654,81 @@ class Engine:
     def section_h(self, c, n_lines, nlh=None):
         rows = math.ceil(n_lines / self.comms[c]["cols"])
         return self.note_pad() + self.note_title_h(c) + rows * (nlh or self.note_lh[c])
+
+    def sec_rows(self, s):
+        """The rows a section of the page takes (a pair of commentaries side by side: its own)."""
+        if s.get("pair"):
+            return s["rows"]
+        return len(s["lines"]) if s.get("wide") else math.ceil(len(s["lines"]) / self.comms[s["c"]]["cols"])
+
+    def widen_short(self, r):
+        """A commentary in columns that takes only a row or two of the page (and ends there)
+        is set in one column the width of the page, its last line in the middle."""
+        for s in r["sections"]:
+            c = s["c"]
+            if s.get("pair") or s.get("wide") or s["cut"] or self.comms[c]["cols"] < 2 or self.sec_rows(s) > 2:
+                continue
+            # (an entry's number goes with the word after it)
+            words = [replace(w, glue=True) if w.ref and w.ref[0] == "L" else w for l in s["lines"] for w in l.words]
+            lines = break_lines(words, self.style[c], s["nlh"], full_width(self.W))
+            if len(lines) > self.sec_rows(s):
+                continue
+            if len(lines) > 1 and len(lines[-1].words) == 1:
+                # not one word alone on the last line: the one before it goes down with it (and
+                # an entry's number before that one, with them)
+                prev, last = lines[-2], lines[-1]
+                n = 2 if len(prev.words) > 1 and prev.words[-2].glue else 1
+                if len(prev.words) >= n + 2:
+                    for _ in range(n):
+                        last.words.insert(0, prev.words.pop())
+                    for l in (prev, last):
+                        l.natural = sum(x.w for x in l.words) + space(l.base) * sum(1 for x in l.words[:-1] if not x.join)
+            for j, l in enumerate(lines):
+                l.last = j == len(lines) - 1
+                l.y = j * s["nlh"]
+            lines[-1].align = "center"
+            s["lines"], s["wide"] = lines, True
+            s["h"] = self.sec_h(s)
+
+    def sec_h(self, s, nlh=None):
+        return self.note_pad() + self.note_title_h(s["c"]) + self.sec_rows(s) * (nlh or s["nlh"])
+
+    def half_w(self):
+        return (self.W - self.gap) / 2
+
+    def pair_take(self, a, b, lst_a, lst_b, rows, tight=1.0):
+        """Two commentaries side by side under the text, each in half the width; when one of
+        them ends, the other goes on under both (the shape of an L). Returns (lines of a,
+        words of a taken, lines of b, words of b taken, rows)."""
+        if rows < 1:
+            return [], 0, [], 0, 0
+        half, W = self.half_w(), self.W
+        nlh = max(self.note_lh[a], self.note_lh[b])
+        wa = self.entry_words(a, lst_a) if lst_a else []
+        wb = self.entry_words(b, lst_b) if lst_b else []
+        right_a, right_b = (lambda y: (0.0, half)), (lambda y: (half + self.gap, half))
+        if not wa or not wb:
+            c, ws = (a, wa) if wa else (b, wb)
+            lines, n = self.take(ws, self.style[c], nlh, W, rows, tight, key=self.lst_key(c, lst_a or lst_b))
+            return (lines, n, [], 0, len(lines)) if wa else ([], 0, lines, n, len(lines))
+        na = len(self.broken(self.lst_key(a, lst_a), wa, self.style[a], nlh, half, tight))
+        nb = len(self.broken(self.lst_key(b, lst_b), wb, self.style[b], nlh, half, tight))
+        if min(na, nb) >= rows:
+            la, ta = self.take(wa, self.style[a], nlh, half, rows, tight, width_at=right_a)
+            lb, tb = self.take(wb, self.style[b], nlh, half, rows, tight, width_at=right_b)
+            return la, ta, lb, tb, max(len(la), len(lb))
+        # the longer one goes on in its half for one more row, under which the shorter one has
+        # ended: an empty row there shows where the one ends and the other spreads under both
+        split = (min(na, nb) + 1) * nlh - EPS
+        if na <= nb:
+            la, ta = self.take(wa, self.style[a], nlh, half, na, tight, width_at=right_a)
+            lb, tb = self.take(wb, self.style[b], nlh, W, rows, tight,
+                               width_at=lambda y: right_b(y) if y < split else (0.0, W))
+        else:
+            lb, tb = self.take(wb, self.style[b], nlh, half, nb, tight, width_at=right_b)
+            la, ta = self.take(wa, self.style[a], nlh, W, rows, tight,
+                               width_at=lambda y: right_a(y) if y < split else (0.0, W))
+        return la, ta, lb, tb, max(len(la), len(lb))
 
     def _auto_widths(self):
         """Give an automatic-width translation column the share of the line at which the
@@ -602,7 +770,7 @@ class Engine:
         end set above it. comm_only: a page of the commentaries under the text only.
         The same page is tried many times while a page is chosen: it is laid out once."""
         key = (a, b, force, id(pre), comm_only, tight, tuple(sorted(self.ptrs.items())),
-               tuple(sorted(self.col_w.items())), len(self.pages) % 2, self.allow_band, self.text_tight)
+               tuple(sorted(self.col_w.items())), (len(self.pages) + self.parity) % 2, self.allow_band, self.text_tight)
         hit = self.memo.get(key)
         if hit is not None:
             return hit
@@ -767,6 +935,7 @@ class Engine:
                 r["text_h"] = restack(r["text"])
                 self.recompute_top(r)
         even_paragraphs(r["text"])
+        pull_lone(r["text"])
         ends_here = lambda c: r["at_end"] and self.done(c, r["ptrs"][c]) and not r.get("more")
         for c, s in r["side"].items():
             # the column may lose a line only where nothing is laid out under it (the text
@@ -788,11 +957,18 @@ class Engine:
             even_paragraphs(s["col"])
             even_paragraphs(s["band"])
         for s in r["sections"]:
+            if s.get("pair"):
+                # side by side: each column ends on a full line, keeping its rows (the L stays)
+                for c, lines in ((s["c"], s["lines"]), (s["c2"], s["lines2"])):
+                    if lines and not ends_here(c):
+                        flush_end(lines)
+                    even_paragraphs(lines)
+                continue
             if not ends_here(s["c"]):
                 saved = [(l, list(l.words), l.last, getattr(l, "force", False)) for l in s["lines"]]
                 h0 = s["h"]
                 if flush_end(s["lines"], fold=True):
-                    s["h"] = self.section_h(s["c"], len(s["lines"]), s["nlh"])
+                    s["h"] = self.sec_h(s)
                     if s["h"] < h0 - EPS and not self.fills(r):
                         # one row less would leave room the page can't spread: as it was
                         s["lines"][:] = [l for l, _, _, _ in saved]
@@ -827,6 +1003,20 @@ class Engine:
         if not (r["sections"] or r.get("gm") or r["at_end"]) or any(l.kind == "h" for l in r["text"]):
             return False
         return len([l for l in r["text"] if l.kind == "p"]) == 1
+
+    def text_opens(self, r):
+        """fixedLeading: whether the room left on the page is more than its commentaries'
+        lines can take, so that the text's lines must open too."""
+        if r["at_end"] and not r.get("more"):
+            return False
+        spare = self.contentH - self.total_h(r)
+        rows = sum(self.sec_rows(s) * s["nlh"] for s in r["sections"])
+        return spare > 0.5 + self.comm_headroom(r["sections"]) * rows
+
+    def comm_headroom(self, secs, cap=None):
+        """fixedLeading: by how much (a share of their spacing) the commentaries' lines may
+        still open together, so that none opens past LEAD_CAP times its normal spacing."""
+        return max(0.0, min([(cap or LEAD_CAP) * self.note_lh[s["c"]] / s["nlh"] - 1 for s in secs] or [0.0]))
 
     def fills(self, r):
         """Whether the page comes out without a hole: the room left can be spread over its
@@ -865,7 +1055,7 @@ class Engine:
         W, gap = self.W, self.gap
         wm = W * float(self.P.get("gmMain") or 40) / 100
         ws = (W - wm - 2 * gap) / 2
-        inner_right = not self.P.get("bookMode") or len(self.pages) % 2 == 0
+        inner_right = not self.P.get("bookMode") or (len(self.pages) + self.parity) % 2 == 0
         return inner_right, wm, ws, (W - gap) / 2
 
     def gm_band(self):
@@ -1020,7 +1210,15 @@ class Engine:
             req = self.list_from(c, ptr, last_full)
             alll = self.list_from(c, ptr, max_v)
             req_h = 0.0
-            if req:
+            if c in self.pair_of:
+                d = self.pair_of[c]
+                req_d = self.list_from(d, self.ptrs[d], last_full)
+                if req or req_d:
+                    rows = self.pair_take(c, d, req, req_d, 10 ** 6)[4]
+                    req_h = self.note_pad() + self.note_title_h(c) + rows * max(self.note_lh[c], self.note_lh[d])
+            elif c in self.pair_second:
+                pass                 # (its room is counted with the one beside it)
+            elif req:
                 rw = self.entry_words(c, req)
                 req_h = self.section_h(c, len(self.broken(self.lst_key(c, req), rw, self.style[c], self.note_lh[c], self.note_col_w(c))))
             plans.append((c, ptr, req, alll, req_h))
@@ -1030,9 +1228,53 @@ class Engine:
         placed = []            # (c, ptr, words, alll, room before it, gap) of each one placed
         deferred = set()       # commentaries that begin on the next page: one before them fills this one
         for n, (c, ptr, req, alll, req_h) in enumerate(plans):
+            if c in self.pair_second:
+                if deferred:
+                    deferred.add(c)
+                continue             # placed with the one beside it (which sets its pointer)
             r["ptrs"][c] = ptr
             if deferred:
                 deferred.add(c)
+                if c in self.pair_of:
+                    d = self.pair_of[c]
+                    r["ptrs"][d] = self.ptrs[d]
+                    deferred.add(d)
+                continue
+            if c in self.pair_of:
+                d = self.pair_of[c]
+                pd = next(p for p in plans if p[0] == d)
+                r["ptrs"][d] = pd[1]
+                if deferred:
+                    deferred.add(d)
+                    continue
+                alll_d = pd[3]
+                if not alll and not alll_d:
+                    continue
+                nlh = max(self.note_lh[c], self.note_lh[d])
+                gap_ = 1.2 * PT_PER_MM if placed_any else 0.0
+                later = sum(self.reserve(p, r["req_fit"]) for p in plans[n + 1:] if p[0] != d)
+                rows = int((room - later - gap_ - self.note_pad() - self.note_title_h(c) + EPS) // nlh)
+                if force and not placed_any and rows < 1:
+                    rows = 1
+                la, ta, lb, tb, used = self.pair_take(c, d, alll, alll_d, rows, tight)
+                wa = self.entry_words(c, alll) if alll else []
+                wb = self.entry_words(d, alll_d) if alll_d else []
+                cut = ta < len(wa) or tb < len(wb)
+                if not used:
+                    continue
+                if placed_any and cut and used < MIN_START_ROWS:
+                    deferred.update((c, d))     # they begin on the next page (RULES.md, rule 5)
+                    continue
+                h = self.note_pad() + self.note_title_h(c) + used * nlh
+                r["sections"].append({"c": c, "c2": d, "pair": True, "lines": la, "lines2": lb, "rows": used,
+                                      "nlh": nlh, "cut": cut, "h": h})
+                placed.append(None)
+                room -= h + gap_
+                placed_any = True
+                if alll:
+                    r["ptrs"][c] = self.advance(ptr, wa, ta, len(alll))
+                if alll_d:
+                    r["ptrs"][d] = self.advance(pd[1], wb, tb, len(alll_d))
                 continue
             if not alll:
                 continue
@@ -1047,7 +1289,9 @@ class Engine:
             if rows >= 1:
                 lines, ntake = self.take(words, self.style[c], nlh, self.note_col_w(c), rows * self.comms[c]["cols"], tight,
                                          key=self.lst_key(c, alll))
-            if later and (not lines or ntake < len(words)):
+            # (only when it would have fewer than MIN_START_ROWS rows: else the ones after it
+            # begin here, in the room kept for them, and it goes on on the next page)
+            if later and (not lines or ntake < len(words)) and math.ceil(len(lines) / self.comms[c]["cols"]) < MIN_START_ROWS:
                 # too long for the room left after the first lines of the ones after it: if it
                 # is too long for all the room, it takes all of it, and the ones after it begin
                 # on the next page (RULES.md, rule 5)
@@ -1060,13 +1304,14 @@ class Engine:
                         deferred.add(None)
             if not lines:
                 continue
-            if placed_any and ntake < len(words) and math.ceil(len(lines) / self.comms[c]["cols"]) < MIN_START_ROWS:
+            if (placed_any and ntake < len(words) and ptr[1] == 0
+                    and math.ceil(len(lines) / self.comms[c]["cols"]) < MIN_START_ROWS):
                 # a commentary that would begin with a line or two at the foot of the page and go
                 # on to the next: it begins on the next page instead (RULES.md, rule 5) — and the
                 # one before it, if it goes on too, takes the room that was kept for it
                 deferred.add(c)
                 prev = placed[-1]
-                if r["sections"][-1]["cut"]:
+                if prev is not None and r["sections"][-1]["cut"]:
                     pc, pptr, pwords, palll, proom, pgap = prev
                     full = int((proom - pgap - self.note_pad() - self.note_title_h(pc) + EPS) // self.note_lh[pc])
                     l2, n2 = self.take(pwords, self.style[pc], self.note_lh[pc], self.note_col_w(pc), full * self.comms[pc]["cols"],
@@ -1101,9 +1346,19 @@ class Engine:
         """Room kept for a commentary placed after another: all of what the page owes it,
         and the first lines of what it begins on the page."""
         c, ptr, req, alll, req_h = p
+        if c in self.pair_second:
+            return 0.0           # (the one beside it keeps the room of both)
+        if c in self.pair_of:
+            d = self.pair_of[c]
+            alll = alll or self.list_from(d, self.ptrs[d], 10 ** 6)
         if not alll:
             return 0.0
-        start = self.section_h(c, self.comms[c]["cols"])
+        start = self.section_h(c, self.comms[c]["cols"] * MIN_START_ROWS)
+        if c not in self.pair_of:
+            # (no more than all of it takes)
+            n_all = len(self.broken(self.lst_key(c, alll), self.entry_words(c, alll), self.style[c],
+                                    self.note_lh[c], self.note_col_w(c)))
+            start = min(start, self.section_h(c, n_all))
         if req_fit and req:
             h = req_h + (self.note_lh[c] if len(alll) > len(req) else 0.0)
         else:
@@ -1118,7 +1373,7 @@ class Engine:
         if hole <= self.main_lh * 1.5:
             return True
         units = len([l for l in r["text"] if l.kind == "p"])
-        units += sum(math.ceil(len(s["lines"]) / self.comms[s["c"]]["cols"]) for s in r["sections"])
+        units += sum(self.sec_rows(s) for s in r["sections"])
         lhs = [self.main_lh] + [s["nlh"] for s in r["sections"]]
         return units > 0 and hole / units <= 0.3 * min(lhs)
 
@@ -1163,6 +1418,8 @@ class Engine:
                 target = min(tops) if tops else r["text_h"]
             else:
                 continue
+            if self.fixed_lead and abs(target - s["h"]) > 1.5:
+                continue        # (the spacing stays: the column ends a little off the text)
             if n >= 1 and (0.3 < target - s["h"] or (s["mode"] == "full" and abs(target - s["h"]) > 0.3)) and (s["mode"] == "full" or target - s["h"] <= s["slh"] * 1.5):
                 for l in s["col"]:
                     l.h = (target - s["th"]) / n
@@ -1190,28 +1447,64 @@ class Engine:
         secs = r["sections"]
         last = secs[-1]
         if not last["cut"]:
-            rows = sum(math.ceil(len(s["lines"]) / self.comms[s["c"]]["cols"]) for s in secs)
+            rows = sum(self.sec_rows(s) for s in secs)
             if rows and spare / rows < secs[0]["nlh"] * 0.12:
                 for s in secs:
                     s["nlh"] += spare / rows
-                    s["h"] = self.section_h(s["c"], len(s["lines"]), s["nlh"])
+                    s["h"] = self.sec_h(s)
         else:
             # the last one goes on on the next page: its rows take the room, a little each (the
             # rest goes to all the lines of the page, below)
-            rows = math.ceil(len(last["lines"]) / self.comms[last["c"]]["cols"])
+            rows = self.sec_rows(last)
             if rows:
                 last["nlh"] += min(spare / rows, 0.15 * last["nlh"])
-                last["h"] = self.section_h(last["c"], len(last["lines"]), last["nlh"])
+                last["h"] = self.sec_h(last)
         # still a little room: share it out between the lines of the text and of the commentaries
         spare = self.contentH - self.total_h(r)
         text = [l for l in r["text"] if l.kind == "p"]
+        if self.fixed_lead:
+            # the commentaries' lines open first; the text's only if room is still left (a page
+            # whose spacing then differs a little: page_cost weighs it)
+            rows = sum(self.sec_rows(s) * s["nlh"] for s in secs)
+            if spare > 0.5 and rows:
+                k = min(spare / rows, self.comm_headroom(secs))
+                for s in secs:
+                    s["nlh"] *= 1 + k
+                    s["h"] = self.sec_h(s)
+                self.recompute_top(r)
+                spare = self.contentH - self.total_h(r)
+            if spare <= 0.5:
+                return
+            r["lead_open"] = True
+            # the commentaries are as open as they may be: only the text's lines take the rest
+            if pre := (r["pre"] if r["pre"] and "lines" in r["pre"] else None):
+                text += [l for l in pre["lines"] if l.kind == "p"]
+            total = sum(l.h for l in text)
+            if total:
+                k = max(0.0, min([spare / total] + [LEAD_MAX * self.main_lh / l.h - 1 for l in text]))
+                for l in text:
+                    l.h *= 1 + k
+                if pre:
+                    pre["h"] = restack(pre["lines"])
+                self.recompute_top(r)
+                self.align_columns(r)
+                spare = self.contentH - self.total_h(r)
+            # a page that would still keep a hole: its commentaries open a little more
+            rows = sum(self.sec_rows(s) * s["nlh"] for s in secs)
+            if spare > 0.5 and rows:
+                k = min(spare / rows, self.comm_headroom(secs, LEAD_MAX))
+                for s in secs:
+                    s["nlh"] *= 1 + k
+                    s["h"] = self.sec_h(s)
+                self.recompute_top(r)
+            return
         # the end of a haftara above the text shares in it too
         pre = r["pre"] if r["pre"] and "lines" in r["pre"] else None
         if pre:
             text += [l for l in pre["lines"] if l.kind == "p"]
         # each line opens by the same share of its own height (a small commentary line as much
         # as a line of the text, to the eye)
-        rows = {id(s): math.ceil(len(s["lines"]) / self.comms[s["c"]]["cols"]) for s in secs}
+        rows = {id(s): self.sec_rows(s) for s in secs}
         total = sum(l.h for l in text) + sum(rows[id(s)] * s["nlh"] for s in secs)
         if spare > 0.5 and total and spare / total <= 0.3:
             k = spare / total
@@ -1221,7 +1514,7 @@ class Engine:
                 pre["h"] = restack(pre["lines"])
             for s in secs:
                 s["nlh"] *= 1 + k
-                s["h"] = self.section_h(s["c"], len(s["lines"]), s["nlh"])
+                s["h"] = self.sec_h(s)
             self.recompute_top(r)
             self.align_columns(r)
 
@@ -1229,7 +1522,47 @@ class Engine:
 
     def fill_plain(self, lst, a, budget):
         """Set as much plain text (a haftara) from position a as fits in budget, ending on
-        a full line. Returns (lines, height, end position, done)."""
+        a full line, in its letters' size (see plain_scale). Returns (lines, height, end
+        position, done)."""
+        k = getattr(self, "plain_scale", 1.0)
+        if k == 1.0:
+            return self.fill_plain_at(lst, a, budget)
+        saved = self.main, self.main_lh
+        self.main, self.main_lh = self.main.scaled(k), self.main_lh * k
+        try:
+            return self.fill_plain_at(lst, a, budget)
+        finally:
+            self.main, self.main_lh = saved
+
+    def plain_pages(self, lst, a, first):
+        """How many pages the rest of a haftara takes from position a (the first of them with
+        first of room), and the height of its last page."""
+        full, n, budget, h = self.contentH - self.head_h, 0, first, 0.0
+        while n < 200:
+            lines, h, end, done = self.fill_plain(lst, a, budget)
+            if lines or budget < full:
+                n += 1
+            if done:
+                break
+            if lines:
+                a = end
+            budget = full
+        return n, h
+
+    def choose_plain_scale(self, lst, a, first):
+        """A haftara whose last page would hold only a few lines: its letters and lines a
+        little smaller (by up to PLAIN_SHRINK), if that saves the page. Sets plain_scale."""
+        self.plain_scale = 1.0
+        n, h = self.plain_pages(lst, a, first)
+        if n < 2 or h > PLAIN_FEW * (self.contentH - self.head_h):
+            return
+        for k in PLAIN_SCALES:
+            self.plain_scale = k
+            if self.plain_pages(lst, a, first)[0] < n:
+                return
+        self.plain_scale = 1.0
+
+    def fill_plain_at(self, lst, a, budget):
         n = len(lst)
         segs = self.segments(a, (n, 0), lst)
         specs = self.text_specs(segs, False)
@@ -1264,16 +1597,16 @@ class Engine:
         spare = self.contentH - self.total_h(r)
         text = [l for l in r["text"] if l.kind == "p"]
         post = [l for l in (r.get("post") or {}).get("lines", []) if l.kind == "p"]
-        rows = sum(math.ceil(len(s["lines"]) / self.comms[s["c"]]["cols"]) for s in r["sections"])
-        units = len(text) + len(post) + rows
-        if spare < 0.5 or not units or spare / units > 0.3 * self.main_lh:
+        # each line opens by the same share of its height (as in justify), up to 25%
+        total = sum(l.h for l in text + post) + sum(self.sec_rows(s) * s["nlh"] for s in r["sections"])
+        if spare < 0.5 or not total or spare / total > 0.25:
             return
-        d = spare / units
+        k = spare / total
         for l in text + post:
-            l.h += d
+            l.h *= 1 + k
         for s in r["sections"]:
-            s["nlh"] += d
-            s["h"] = self.section_h(s["c"], len(s["lines"]), s["nlh"])
+            s["nlh"] *= 1 + k
+            s["h"] = self.sec_h(s)
         self.recompute_top(r)
         self.align_columns(r)
         if r.get("post"):
@@ -1352,8 +1685,7 @@ class Engine:
             st = self.main.with_bold(bold)
             nw = Word(t, st, width(st, t))
             if b[1] == 0 and self.P["numbers"]:
-                bst = self.main.with_bold(True)
-                nw.w += width(bst, nxt["label"]) + space(self.main)
+                nw.w += width(self.label_st, nxt["label"]) + space(self.main)
             if not last.fits_more(nw):
                 return g
         # a line that is nearly full is simply justified to the full width
@@ -1456,7 +1788,7 @@ class Engine:
         if contents:
             # the back of the title page is a right-hand page: the binding is on its left
             out.append(toc_page(self.page_w, self.page_h, self.m, P["mainFont"], contents, self.gutter))
-        elif P.get("bookMode"):
+        elif P.get("bookMode") and P.get("titleBlank", True):
             out.append(blank_page(self.page_w, self.page_h))
         return out
 
@@ -1475,6 +1807,8 @@ class Engine:
         self.pre = None
         pos = (0, 0)
         guard = 0
+        plan, replans = None, 0
+        self.plan_follows = bool(next_plain) or bool(getattr(self, "comm_after_plain", False))
 
         def pending():
             return pos[0] < len(self.items) or any(not self.done(c, p) for c, p in self.ptrs.items())
@@ -1483,15 +1817,41 @@ class Engine:
             guard += 1
             self.tick()
             base = dict(self.col_w)
-            best = self.choose(pos, pre, base)
+            best = None
+            if self.P.get("minPages", True):
+                key = self.plan_key(pos)
+                if (not plan or plan[0][0] != key) and replans < 4:
+                    replans += 1
+                    plan = self.plan_pages(pos, pre, base)
+                if plan and plan[0][0] == key:
+                    best = plan.pop(0)[1]
+                    if best.get("late_v"):
+                        best["late_ok"] = True
+                    if self.thin_text(best):
+                        best["thin_ok"] = True
+            if best is None:
+                best = self.choose(pos, pre, base)
+            if pre and pre.get("tail") and (best.get("late_v") or best.get("deferred") or not best["sections"]):
+                # the new parasha under the end of the haftara can't have its commentaries begin
+                # with it there: the end of the haftara keeps its page, the parasha opens the next
+                h = pre["h"]
+                self.pages.append(({"a": pre["frm"], "b": pre["end"], "at_end": True, "pre": None, "ptrs": {}, "side": {},
+                                    "sections": [], "post": {"lines": pre["lines"], "h": h, "mt": 0.0, "items": pre["items"]},
+                                    "text": [], "text_h": 0.0, "top_h": 0.0}, pre["chapter"], pre["parasha"]))
+                pre = None
+                self.memo.clear()
+                best = self.choose(pos, pre, base)
             if self.short_text_end(best):
                 # however the page was chosen, its text doesn't end on a short line when it goes
                 # on on the next page (rule 8)
                 best = self.fix_short_end(pos, pre, base, best)
+            if not next_plain and not getattr(self, "comm_after_plain", False):
+                best = self.absorb_book_tail(pos, pre, base, best)
             self.col_w = dict(best["state"][0])
             last = best["b"][0] >= len(self.items) and all(self.done(c, p) for c, p in best["ptrs"].items())
             if last and next_plain:
                 budget = self.contentH - self.total_h(best) - self.sgap - 3 * PT_PER_MM
+                self.choose_plain_scale(next_plain, self.plain_start, budget)
                 lines, h, end, done = self.fill_plain(next_plain, self.plain_start, budget)
                 if lines and not done:
                     # its last few lines would be left alone on the next page: they come here
@@ -1505,6 +1865,7 @@ class Engine:
             # leave room at the bottom of this one
             best["more"] = not last or bool(next_plain)
             self.even_page(best)
+            self.widen_short(best)
             self.justify(best)
             if best.get("post") and not best["post"].get("done", True):
                 # the haftara starts under the parasha and continues: fill the page to the bottom
@@ -1544,10 +1905,138 @@ class Engine:
                 self.warnings.append("חלק מהטקסט לא נכנס לעמוד (פסוק או פירוש ארוך מעמוד שלם). הקטינו את הגופן.")
                 break
 
+    # ------------------------------------------------------------ the fewest pages
+
+    def plan_key(self, pos):
+        """What the page that begins at pos depends on: where the text and each commentary
+        go on from, the side of the page, and (on the right of a spread) the widths it keeps."""
+        pin = self.spread_pinned()
+        pin = (tuple(sorted(pin[0].items())), pin[1]) if pin else None
+        return (pos, tuple(sorted(self.ptrs.items())), (len(self.pages) + self.parity) % 2, pin)
+
+    def page_breaks(self, q):
+        """How badly a page breaks the rules, by their weight in page_cost (a translation not
+        begun weighs more than a commentary put off, which weighs more than a left page with
+        columns of its own); a short line at the end of the text counts SHORT_END_BREAKS (more
+        than a left page with columns of its own: a word or two alone shows more)."""
+        return int(self.page_cost(q) // 1e5) + SHORT_END_BREAKS * int(bool(self.short_text_end(q)))
+
+    def progress_of(self, pos, ptrs):
+        """How much of the parasha is set by the time the text is at pos and the commentaries
+        at ptrs (as area: the words, by the size of their letters)."""
+        if getattr(self, "_cum_items", None) is not self.items:
+            self._cum_items = self.items
+            self._cum = {}
+            for c, st in self.streams.items():
+                acc, t = [], 0
+                for e in st:
+                    acc.append(t)
+                    t += len(e["tokens"]) + 1
+                acc.append(t)
+                self._cum[c] = acc
+        n = self.g_of(pos) * self.main.size ** 2
+        for c, p in ptrs.items():
+            acc = self._cum[c]
+            n += (acc[min(p[0], len(acc) - 1)] + p[1]) * self.style[c].size ** 2
+        return n
+
+    def plan_pages(self, pos, pre, base):
+        """Set the rest of the parasha from pos in the fewest pages: each page may end as the
+        rules give it or in any other way (variants) that breaks no more rules; the ways are
+        followed together, page by page, keeping the BEAM best at each page. Of the ways
+        that finish, the one that breaks the fewest rules, then has the fewest pages, then
+        the least cost. Returns [(plan_key, page)] of the pages."""
+        saved_ptrs, saved_w, n0 = dict(self.ptrs), dict(self.col_w), len(self.pages)
+        end_all = lambda ptrs: all(self.done(c, p) for c, p in ptrs.items())
+        # a way: (breaks, cost, pos, ptrs, last page, link to the way before, key of the page)
+        # the way the pages are chosen one by one (choose) is always kept: the way found
+        # never breaks more rules than it
+        layer = [(0, 0.0, pos, dict(self.ptrs), None, None, None, True)]
+        finished, first_done, depth = [], None, 0
+        try:
+            while layer and depth < 600:
+                depth += 1
+                if first_done is not None and depth > first_done + BEAM_EXTRA:
+                    break
+                children = {}
+                for way in layer:
+                    brk, cost, p0, ptrs, last, _, _, greedy = way
+                    del self.pages[n0:]
+                    if depth > 1:
+                        self.pages.extend([None] * (depth - 2))
+                        self.pages.append(({"col_w": dict(last["state"][0]), "state": last["state"]}, None, None))
+                    self.ptrs = dict(ptrs)
+                    self.col_w = dict(base)
+                    key = self.plan_key(p0)
+                    if len(self.memo) > 6000:
+                        self.memo.clear()
+                    pr = pre if depth == 1 else None
+                    g = self.decide(p0, pr, base)
+                    gb = self.page_breaks(g)
+                    cands = [g] + [q for q in self.variants(p0, pr, g) if self.page_breaks(q) <= gb]
+                    free = self.free_alt(p0, pr, base, g)
+                    if free is not None:
+                        cands.append(free)
+                    chosen = None
+                    if greedy:
+                        chosen = self.choose(p0, pr, base)
+                        self.col_w = dict(base)
+                        cands = [chosen] + [q for q in cands if q is not chosen]
+                    for q in cands:
+                        is_greedy = chosen is not None and q is chosen
+                        self.ptrs = dict(ptrs)
+                        self.col_w = dict(base)
+                        if self.short_text_end(q):
+                            q = self.fix_short_end(p0, pr, base, q)
+                            self.col_w = dict(base)
+                        nptrs = dict(ptrs)
+                        nptrs.update(q["ptrs"])
+                        if q["b"] == p0 and nptrs == ptrs:
+                            continue
+                        child = (brk + self.page_breaks(q), cost + self.page_cost(q), q["b"], nptrs, q, way, key, is_greedy)
+                        ck = (q["b"], tuple(sorted(nptrs.items())), tuple(sorted(q["state"][0].items())), q["state"][2])
+                        if q["b"][0] >= len(self.items) and end_all(nptrs):
+                            ck += (id(q),)      # (each way to end the parasha is kept: its last page differs)
+                        old = children.get(ck)
+                        if old is None or (child[0], child[1]) < (old[0], old[1]):
+                            if old is not None and old[7]:
+                                child = child[:7] + (True,)
+                            children[ck] = child
+                        elif child[7]:
+                            children[ck] = old[:7] + (True,)
+                nxt = []
+                for child in children.values():
+                    if child[2][0] >= len(self.items) and end_all(child[3]):
+                        # (a haftara that follows begins under the last page: the more room
+                        # left on it, the better)
+                        room = -(self.contentH - self.total_h(child[4])) if self.plan_follows else 0.0
+                        finished.append((child[0], depth, room, child[1], child))
+                        if first_done is None:
+                            first_done = depth
+                    else:
+                        nxt.append(child)
+                nxt.sort(key=lambda w: (w[0], -self.progress_of(w[2], w[3]), w[1]))
+                layer = nxt[:BEAM]
+                layer += [w for w in nxt[BEAM:] if w[7]]
+        finally:
+            del self.pages[n0:]
+            self.ptrs, self.col_w = saved_ptrs, saved_w
+        if not finished:
+            return None
+        way = min(finished, key=lambda f: f[:4])[4]
+        out = []
+        while way is not None and way[4] is not None:
+            out.append((way[6], way[4]))
+            way = way[5]
+        out.reverse()
+        return out
+
     def decide(self, pos, pre, base):
         """The page the rules give directly, starting at pos with the column widths base.
         Kept: the page looked at ahead is the page decided when its turn comes."""
-        key = (pos, id(pre), tuple(sorted(self.ptrs.items())), tuple(sorted(base.items())), len(self.pages) % 2)
+        pin = self.spread_pinned()
+        pin = (tuple(sorted(pin[0].items())), pin[1]) if pin else None
+        key = (pos, id(pre), tuple(sorted(self.ptrs.items())), tuple(sorted(base.items())), (len(self.pages) + self.parity) % 2, pin)
         hit = self.decided.get(key)
         if hit is None:
             hit = self._decide(pos, pre, base)
@@ -1556,7 +2045,32 @@ class Engine:
             self.decided[key] = hit
         return hit
 
+    def spread_pinned(self):
+        """With spreadSame: the second page of a spread (the left one) has the columns of
+        the page beside it, so that the two pages that open together look the same. Returns
+        those widths, or None."""
+        if (not self.P.get("spreadSame") or not self.sides or (len(self.pages) + self.parity) % 2 != 1
+                or getattr(self, "spread_free", False)):
+            return None
+        prev = self.pages[-1] if self.pages else None
+        if not prev or not prev[0].get("col_w"):
+            return None
+        st = prev[0].get("state")
+        return dict(prev[0]["col_w"]), (st[2] if st else 1.0)
+
     def _decide(self, pos, pre, base):
+        pinned = self.spread_pinned()
+        if self.P.get("fixedCols") and self.sides:
+            pinned = (dict(base), 1.0)      # every page the same columns and the same spaces
+        if pinned is not None:
+            # (and the spaces between the words of the text as set on the page beside it)
+            base, self.text_tight = pinned
+            self.col_w = dict(base)
+            best = self.search_page(pos, pre)
+            self.col_w = dict(base)
+            self.text_tight = 1.0
+            best["col_w"] = dict(base)
+            return best
         self.col_w = dict(base)
         best = self.search_page(pos, pre)
         # the translation of every verse on the page begins on the page. In this order:
@@ -1653,7 +2167,8 @@ class Engine:
         g = self.decide(pos, pre, base)
         cost = self.page_cost(g) + self.look(g, base)
         if cost >= GOOD:
-            for q in self.variants(pos, pre, g):
+            free = self.free_alt(pos, pre, base, g)
+            for q in self.variants(pos, pre, g) + ([free] if free is not None else []):
                 c1 = self.page_cost(q)
                 if c1 + 0.0 >= cost - MARGIN:
                     continue
@@ -1668,13 +2183,31 @@ class Engine:
             g["thin_ok"] = True
         return g
 
+    def free_alt(self, pos, pre, base, g):
+        """A left page with the columns of the page beside it whose translation of a verse
+        would not begin on it: the same page with columns of its own (a known exception to
+        spreadSame, scored by page_cost; taken only when nothing better is found)."""
+        if self.spread_pinned() is None or self.P.get("fixedCols") or not self.page_unstarted(g):
+            return None
+        self.spread_free = True
+        try:
+            q = self.decide(pos, pre, base)
+        finally:
+            self.spread_free = False
+            self.col_w = dict(base)
+        if q is g or self.page_unstarted(q):
+            return None
+        q["spread_free"] = True
+        return q
+
     def look(self, r, base, depth=LOOK_AHEAD):
         """The cost of the pages that would follow r (as the rules give them directly)."""
         if depth < 1 or r["b"][0] >= len(self.items) and all(self.done(c, p) for c, p in r["ptrs"].items()):
             return 0.0
         saved = dict(self.ptrs)
         self.ptrs.update(r["ptrs"])
-        self.pages.append(None)        # (the side of the next page)
+        # (the side of the next page, and the widths it keeps on the left of a spread)
+        self.pages.append(({"col_w": dict(r["state"][0]), "state": r["state"]}, None, None))
         try:
             nxt = self.decide(r["b"], None, base)
             return self.page_cost(nxt) + self.look(nxt, base, depth - 1)
@@ -1713,6 +2246,11 @@ class Engine:
                     if x > g0:
                         add(self.compose(pos, self.pos(x), False, pre))
             b = g["b"]
+            # or end at the end of a verse a little before (the verse after it begins the next
+            # page with its commentaries)
+            for e in ((b[0], 0), (b[0] - 1, 0), (b[0] - 2, 0)):
+                if self.g_of(e) > g0 and e != b:
+                    add(self.compose(pos, e, False, pre))
             for e in ((b[0] + 1, 0), (b[0] + 2, 0)):
                 if e[0] <= len(self.items):
                     add(self.compose(pos, e if e[0] < len(self.items) else (len(self.items), 0), False, pre))
@@ -1725,15 +2263,22 @@ class Engine:
         """How badly a page breaks the rules (RULES.md): 0 for a page that keeps them all."""
         if not r["top_fits"]:
             return 1e9
-        c = 1e6 * self.page_unstarted(r) + 2e4 * len(r.get("late_v", ()))
+        c = 1e6 * self.page_unstarted(r) + 4e5 * (len(r.get("late_v", ())) + self.deferred_owed(r))
         if self.thin_text(r):
-            c += 5e4
+            # one full line of the text over the commentaries is allowed (with its translation
+            # beside it); a word or two alone is not
+            line = next((l for l in r["text"] if l.kind == "p"), None)
+            c += 3.5e5 if line is not None and line.natural < line.width * 0.6 else 5e3
         if r["state"][3] and not r["sections"]:
             c += 1e5                   # an empty page
+        if r.get("spread_free"):
+            c += 2e5                   # a left page whose columns are not those of the page beside it
+        if self.fixed_lead and self.text_opens(r):
+            c += 2e4                   # its text's lines would open a little (not the same spacing)
         spare = self.contentH - self.total_h(r)
         if not r["at_end"]:
             # a hole in the middle of a parasha is the worst of all (RULES.md, rule 7)
-            c += (3e5 + spare * 20) if not self.fills(r) else spare * 0.3
+            c += (9e5 + spare * 20) if not self.fills(r) else spare * 0.3
         for l in r["text"]:
             q = space_ratio(l)
             if q > 3:
@@ -1743,6 +2288,18 @@ class Engine:
         if r["state"][2] != 1.0:
             c += 20
         return c
+
+    def deferred_owed(self, r):
+        """How many verses on the page have a commentary that was put off to the next page
+        (rule 5's exception): the page keeps it only if no other way to end it does better."""
+        n = 0
+        lo, hi = r.get("min_v"), r.get("max_v")
+        if lo is None or hi is None:
+            return 0
+        for c in r.get("deferred", ()):
+            e = r["ptrs"][c][0]
+            n += sum(1 for v in range(lo, hi + 1) if self.first_idx[c].get(v) is not None and e <= self.first_idx[c][v])
+        return n
 
     def search_page(self, pos, pre):
         """The best page starting at pos, with the current column widths."""
@@ -1940,6 +2497,14 @@ class Engine:
         return best, g
 
     def run_plain(self, lst, next_sec):
+        if self.plain_start == (0, 0):
+            self.choose_plain_scale(lst, (0, 0), self.contentH - self.head_h)
+        try:
+            self.run_plain_at(lst, next_sec)
+        finally:
+            self.plain_scale = 1.0
+
+    def run_plain_at(self, lst, next_sec):
         off, total = self.units(lst)
         guard = 0
         while (total if self.plain_start[0] >= len(lst) else off[self.plain_start[0]] + self.plain_start[1]) < total and guard < 5000:
@@ -1964,7 +2529,7 @@ class Engine:
                 # the commented text continues under the end of the haftara on this page (a new
                 # parasha too, when the end of the haftara takes only a little of the page)
                 self.pre = {"lines": lines, "h": h, "chapter": it["chapter"], "parasha": it["parasha"], "items": lst,
-                            "tail": self.opens_page(next_sec["items"][0])}
+                            "tail": self.opens_page(next_sec["items"][0]), "frm": frm, "end": end}
                 break
             if not done:
                 n_lines = len([l for l in lines if l.kind == "p"])
@@ -1972,6 +2537,81 @@ class Engine:
             r = {"a": frm, "b": end, "at_end": True, "pre": None, "ptrs": {}, "side": {}, "sections": [],
                  "post": {"lines": lines, "h": h, "mt": 0.0, "items": lst}, "text": [], "text_h": 0.0, "top_h": 0.0}
             self.pages.append((r, it["chapter"], it["parasha"]))
+
+    def absorb_book_tail(self, pos, pre, base, best):
+        """The page before the last one of a book. If the last page would hold only a few rows,
+        all of it comes onto this page; if it would hold only a line or two of the text over
+        its commentaries, those lines come onto this page and the last page holds only the
+        commentaries that go on (RULES.md, rule 6). Either way the lines of this page may come a
+        little closer (by up to TAIL_SQUEEZE)."""
+        end = (len(self.items), 0)
+        if best["b"] >= end and all(self.done(c, p) for c, p in best["ptrs"].items()):
+            return best
+        saved, saved_w = dict(self.ptrs), dict(self.col_w)
+        self.col_w = dict(best["state"][0])
+        self.ptrs = dict(best["ptrs"])
+        rest = self.compose(best["b"], end, False, None)
+        self.ptrs = saved
+        all_done = lambda q: all(self.done(c, p) for c, p in q["ptrs"].items())
+        rest_text = [l for l in rest["text"] if l.kind == "p"]
+        everything = lambda q: q["at_end"] and all_done(q) and q["start_ok"]          # all of it here
+        text_here = lambda q: q["b"] >= end and q["start_ok"] and q["top_fits"]      # the text here
+        if rest["at_end"] and all_done(rest) and self.total_h(rest) - self.head_h <= TAIL_LINES * self.main_lh:
+            needs = [everything]
+        elif rest_text and len(rest_text) <= 2 and rest["at_end"]:
+            # rather all of it, if it comes to that; else the text, the commentaries going on
+            needs = [everything, text_here]
+        else:
+            self.col_w = saved_w
+            return best
+        try:
+            plain = self.compose(pos, end, False, pre)
+            body = self.body_h
+            self.body_h = body / (1 - TAIL_SQUEEZE)
+            self.memo.clear()
+            try:
+                close = self.compose(pos, end, False, pre)
+            finally:
+                self.body_h = body
+                self.memo.clear()
+        finally:
+            self.col_w = saved_w
+        owed = lambda q: len(q.get("late_v", ())) + self.deferred_owed(q)
+        for need in needs:
+            if owed(plain) > owed(best) and owed(close) > owed(best):
+                break           # (not at the cost of a commentary that begins on another page)
+            if need(plain) and owed(plain) <= owed(best) and self.total_h(plain) <= self.contentH + EPS and self.fills(plain):
+                plain.setdefault("state", best["state"])
+                return plain
+            if need(close) and owed(close) <= owed(best) and self.squeeze(close):
+                close.setdefault("state", best["state"])
+                return close
+        return best
+
+    def squeeze(self, r):
+        """Bring the lines of a page a little closer (by up to TAIL_SQUEEZE) so that it fits
+        the page. Returns whether it does."""
+        # what closes up is the lines' height (not the gaps, the names, the running head)
+        if self.fixed_lead:
+            return False
+        scal = r["top_h"] + sum(self.sec_rows(sec) * sec["nlh"] for sec in r["sections"])
+        fixed = self.total_h(r) - scal
+        k = (self.contentH - fixed) / max(1.0, scal)
+        if k >= 1:
+            return True
+        if k < 1 - TAIL_SQUEEZE:
+            return False
+        for l in r["text"]:
+            l.h *= k
+        for sd in r["side"].values():
+            sd["slh"] *= k
+            sd["h"] = sd["th"] + len(sd["col"]) * sd["slh"]
+        for sec in r["sections"]:
+            sec["nlh"] *= k
+            sec["h"] = self.sec_h(sec)
+        self.recompute_top(r)
+        r["squeezed"] = True
+        return self.total_h(r) <= self.contentH + 0.5
 
     def fix_short_end(self, pos, pre, base, best):
         """A page whose text goes on on the next page but ends here on a short line: finish the
@@ -1981,13 +2621,27 @@ class Engine:
         g0 = self.g_of(pos)
         ok = lambda q: (q.get("start_ok") and not self.page_unstarted(q) and not self.short_text_end(q)
                         and (q["col_full"] or q["at_end"] or not self.sides) and self.fills(q)
-                        and not (self.thin_text(q) and not self.thin_text(best)))
+                        and not (self.thin_text(q) and not self.thin_text(best))
+                        and self.deferred_owed(q) <= self.deferred_owed(best))
 
         def mend(r):
             g = self.g_of(r["b"])
             alt, _ = self.end_on_full_line(pos, g0, g, r, pre)
             if alt is not r and ok(alt):
                 return alt
+            # run on along the same line until it is no longer short (a short verse that ends
+            # there), though the line does not come out full
+            n_lines, run = len(r["text"]), None
+            for x in range(g + 1, min(self.total, g + 40) + 1):
+                q = self.compose(pos, self.pos(x), False, pre)
+                if not q["top_fits"] or len(q["text"]) != n_lines:
+                    break
+                if ok(q):
+                    run = q
+                if q["at_end"]:
+                    break
+            if run is not None:
+                return run
             x, cur = g, r
             for _ in range(3):
                 x2 = self.full_line_end(cur, g0, x)
@@ -2002,22 +2656,38 @@ class Engine:
         start = dict(best["state"][0])
         self.col_w = dict(start)
         found = mend(best)
-        if found is None and self.sides:
-            for step in (-1, 1, -2, 2, -3, 3, -4, 4):
-                for c in self.sides:
-                    top = AUTO_MAX if self.comms[c]["autoW"] else base[c] + 3
-                    low = AUTO_MIN if self.comms[c]["autoW"] else base[c] - 6
-                    self.col_w[c] = min(top, max(low, start.get(c, base[c]) + step))
-                cand = self.search_page(pos, pre)
-                found = cand if ok(cand) else mend(cand)
-                if found is not None:
-                    break
+        pinned = self.spread_pinned() is not None
+        if found is None and self.sides and not self.P.get("fixedCols"):
+            # a page held to its spread's widths gives them up only for this (a word or two
+            # alone on the text's last line is worse than a spread that differs a little)
+            self.spread_free = pinned
+            try:
+                found = self.short_end_widths(pos, pre, base, start, ok, mend)
+            finally:
+                self.spread_free = False
+            if found is not None:
+                found["col_w"] = dict(found["state"][0])
+                if pinned:
+                    found["spread_free"] = True
         self.col_w = dict(base)
         if found is None:
             best["short_ok"] = True       # no other way keeps the stronger rules: a known exception
             return best
         found.setdefault("state", best["state"])
         return found
+
+    def short_end_widths(self, pos, pre, base, start, ok, mend):
+        """fix_short_end with the translation column a little narrower or wider."""
+        for step in (-1, 1, -2, 2, -3, 3, -4, 4):
+            for c in self.sides:
+                top = AUTO_MAX if self.comms[c]["autoW"] else base[c] + 3
+                low = AUTO_MIN if self.comms[c]["autoW"] else base[c] - 6
+                self.col_w[c] = min(top, max(low, start.get(c, base[c]) + step))
+            cand = self.search_page(pos, pre)
+            found = cand if ok(cand) else mend(cand)
+            if found is not None:
+                return found
+        return None
 
     def absorb_tail(self, lst, frm, budget, next_sec, page):
         """A haftara whose last few lines would be left alone on the next page (at the end of
@@ -2057,6 +2727,8 @@ class Engine:
         """Whether the next parasha begins on this page, under the end of the haftara: when the
         haftara ran on to this page and its end takes no more than HAFTARA_TAIL of it, rather
         than leaving the page almost empty (the festival haftarot always open a page)."""
+        if not HAFTARA_TAIL:
+            return False
         it = next_sec["items"][0]
         return (it["type"] == "h" and re.match(r"^פרש(ת|ה)\s", it["text"]) is not None
                 and frm != (0, 0) and h <= HAFTARA_TAIL * (self.contentH - self.head_h))
@@ -2137,12 +2809,31 @@ class Engine:
                 c = s["c"]
                 y0 = y + self.note_pad()
                 th = self.note_title_h(c)
+                if s.get("pair"):
+                    # two commentaries side by side: each name over its half (or the whole width,
+                    # when only one of them is on the page); each line knows its place
+                    half = self.half_w()
+                    for cc, lines, right, w in ((c, s["lines"], 0.0, half), (s["c2"], s["lines2"], half + self.gap, half)):
+                        if not lines:
+                            continue
+                        if th:
+                            alone = not (s["lines"] and s["lines2"])
+                            tst = self.style[cc].scaled(1.1, bold=True)
+                            t = break_lines(words_of([(w_, True) for w_ in self.comms[cc]["name"].split()], tst), tst, th,
+                                            full_width(self.W if alone else w), 0.0, "center")
+                            page.frames.append(Frame(t[:1], R - (0.0 if alone else right), y0))
+                        for j, l in enumerate(lines):
+                            l.y = j * s["nlh"]
+                            l.h = s["nlh"]
+                        page.frames.append(Frame(lines, R, y0 + th, ("comm", cc)))
+                    y += s["h"]
+                    continue
                 if th:
                     tst = self.style[c].scaled(1.1, bold=True)
                     t = break_lines(words_of([(w, True) for w in self.comms[c]["name"].split()], tst), tst, th, full_width(self.W), 0.0, "center")
                     page.frames.append(Frame(t[:1], R, y0))
-                cols = self.comms[c]["cols"]
-                cw = self.note_col_w(c)
+                cols = 1 if s.get("wide") else self.comms[c]["cols"]
+                cw = self.W if s.get("wide") else self.note_col_w(c)
                 rows = math.ceil(len(s["lines"]) / cols)
                 for k in range(cols):
                     chunk = s["lines"][k * rows:(k + 1) * rows]
@@ -2167,6 +2858,14 @@ class Engine:
             index = len(getattr(self, "pages", []))
         return self.body_h - (self.ded_h if index == 0 and not self.P.get("titlePage") else 0.0)
 
+    def page_book(self, r):
+        """In a volume of more than one book ('# ספר …'): the book the page is in."""
+        items = r.get("items") or (r.get("post") or {}).get("items")
+        if not items:
+            return None
+        a = r.get("a") or (0, 0)
+        return items[min(a[0], len(items) - 1)].get("book") or None
+
     def finalize(self, r, chapter, parasha, number, index=0):
         if r.get("col_w"):
             self.col_w = dict(r["col_w"])
@@ -2175,11 +2874,11 @@ class Engine:
         page = Page(self.page_w, self.page_h)
         y = T
         if P["header"]:
-            title = P["title"]
+            title = self.page_book(r) or P["title"]
             right = f"{title} · {parasha}" if parasha and title else (parasha or title)
             center = chapter if chapter and chapter != parasha else ""
             hs = self.head_style
-            if P.get("bookMode") and index % 2 == 1:
+            if P.get("bookMode") and (index + self.parity) % 2 == 1:
                 # a right-hand page: the page number goes on its outer side, the right
                 right, number = number, right
             page.head = (right, center, number, hs, y + 9.0 * 1.3 * 0.8)
@@ -2200,14 +2899,48 @@ class Engine:
                 lines.extend(ln)
             page.frames.append(Frame(lines, R, T + self.body_h - len(self.ded_lines) * self.ded_lh))
         self.finalizing = None
+        if P.get("marginMarks"):
+            self.margin_marks(page, index)
         page.links = self.links(page)
-        if self.gutter and index % 2 == 0:
+        if self.gutter and (index + self.parity) % 2 == 0:
             # a left-hand page: its inner side, the binding, is on the right
             for fr in page.frames:
                 fr.x_right -= self.gutter
             page.rules = [(x1 - self.gutter, y, x2 - self.gutter) for x1, y, x2 in page.rules]
             page.links = [(x1 - self.gutter, y1, x2 - self.gutter, y2, to) for x1, y1, x2, y2, to in page.links]
         return page
+
+    def margin_marks(self, page, index):
+        """The parasha and the aliyah, small, in the outer margin by the line of text where they
+        begin (before the page is moved for its binding: see finalize)."""
+        st = Style(self.P["mainFont"], max(6.5, self.P["mainSize"] * 0.5), True)
+        lh = st.size * 1.15
+        outer_right = (index + self.parity) % 2 == 1 or not self.gutter
+        L, R = self.m + self.gutter, self.page_w - self.m
+        w = self.m - 3 * PT_PER_MM
+        x_right = self.page_w - 2 * PT_PER_MM if outer_right else L - 1 * PT_PER_MM
+        seen = set()
+        for fr in list(page.frames):
+            if not (fr.src and fr.src[0] == "main") or fr.margin:
+                continue
+            items = fr.src[1] or []
+            for l in fr.lines:
+                for wd in l.words:
+                    ref = wd.ref
+                    if not (isinstance(ref, tuple) and ref[0] == "l" and ref[1] < len(items)) or ref[1] in seen:
+                        continue
+                    it = items[ref[1]]
+                    seen.add(ref[1])
+                    text = it.get("mark") or it.get("aliyah")
+                    if not text or it.get("type") != "v":
+                        continue
+                    lines = []
+                    for k, t in enumerate(text.split()):
+                        ws = [Word(t, st, width(st, t))]
+                        ln = Line(ws, 0.0, w, ws[0].w, lh, st, "center", True, k * lh)
+                        lines.append(ln)
+                    top = fr.top + l.y + max(0.0, (l.h - len(lines) * lh) / 2) if len(lines) == 1 else fr.top + l.y
+                    page.frames.append(Frame(lines, x_right, top, None, True))
 
     def links(self, page):
         """Where a click on each line of the page leads: (x1, y1, x2, y2, target), target

@@ -8,7 +8,8 @@ import json
 import re
 
 PLACES = {"side": "טור צמוד לטקסט", "bottom": "מתחת לטקסט", "under": "אחרי כל פסוק",
-          "inner": "צד פנימי (דף גמרא)", "outer": "צד חיצוני (דף גמרא)"}
+          "inner": "צד פנימי (דף גמרא)", "outer": "צד חיצוני (דף גמרא)",
+          "half": "חצי רוחב, זה לצד זה (מתחת לטקסט)"}
 
 # Page sizes (name, width mm, height mm): the usual sizes for printing seforim, then paper
 # sizes; "custom" takes pageW / pageH from the project.
@@ -71,6 +72,16 @@ DEFAULTS = {
     "layout": "mg",
     "gmBand": 4,             # a Talmud page: lines of the commentaries above the text
     "gmMain": 40,            # a Talmud page: the text column's share of the width (%)
+    # a volume of several books (tools/tanakh_pdf.py), and a book that saves pages
+    "titleBlank": True,      # in book form: a blank page behind the title page, so the text begins on a left-hand page
+    "pageParity": 0,         # 1: the first page of text is a right-hand page (the book follows others in a volume)
+    "parashaInline": False,  # a parasha doesn't open a page: its name goes in the margin (with marginMarks)
+    "noteLineHeight": 0,     # the line spacing of the commentaries (0 = from lineHeight)
+    "marginMarks": False,    # the parasha and the aliyot in the outer margin, by the line where they begin
+    "spreadSame": False,     # the two pages that open together have the same columns (the left one those of the right)
+    "fixedCols": False,      # every page has the same columns (and the same spaces between the words of the text)
+    "minPages": True,
+    "fixedLeading": False,   # the same line spacing on every page (the text's, and the translation's half of it)        # each parasha in the fewest pages (not page by page)
     # the cover (a separate PDF: back, spine and front in one spread, with bleed)
     "coverPalette": "bordeaux",  # a key of cover.PALETTES, or "custom" (coverBg / coverInk)
     "coverBg": "#5e1a24",
@@ -86,6 +97,7 @@ DEFAULTS = {
     "coverFoot": "",         # a line at the foot of the front (a publisher, a year)
     "coverSpine": "",        # the name on the spine ("" = the name on the front)
     "coverSpineSub": "",     # smaller, after it on the spine (a volume, the commentaries)
+    "coverSpineRules": True, # the double rules across the top and the foot of the spine
     "coverSpineDir": "down", # the spine's text: "down" (top to bottom), "up", or "across" (lines across it)
     "coverBack": "",         # the text on the back (a description, a dedication)
     "coverBarcode": "",      # an image put at the foot of the back (a barcode); a file path
@@ -221,6 +233,9 @@ def heb(n):
     ones = ["", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט"]
     tens = ["", "י", "כ", "ל", "מ", "נ", "ס", "ע", "פ", "צ"]
     hund = ["", "ק", "ר", "ש", "ת"]
+    if n >= 1000:
+        # the thousands, then a geresh (א׳רלד)
+        return heb(n // 1000) + "׳" + (heb(n % 1000) if n % 1000 else "")
     s = ""
     while n >= 400:
         s += "ת"
@@ -316,9 +331,16 @@ def parse_main(text):
     chapter = ""
     parasha = ""
     no_comm = False
+    book = ""
     for line_no, line in enumerate(text.replace("\r", "").split("\n")):
         t = line.strip()
         if not t:
+            continue
+        m = re.match(r"^#\s*ספר\s+(.+)$", t)
+        if m:
+            # '# ספר …': a volume of more than one book; the name of the book that begins here
+            # (for the running head), not a heading on the page
+            book = m.group(1).strip()
             continue
         if t.startswith("#"):
             # '###' is a heading inside the current section (a chapter within a haftara)
@@ -331,7 +353,7 @@ def parse_main(text):
                 parasha = chapter      # the haftarot of the festivals at the end of a book
             in_chap = 0
             items.append({"type": "h", "text": chapter, "chapter": chapter, "parasha": parasha, "noComm": no_comm,
-                          "line": line_no})
+                          "line": line_no, "book": book})
             continue
         in_chap += 1
         label = heb(in_chap)
@@ -351,7 +373,7 @@ def parse_main(text):
             aliyah, body = m.group(1).strip(), m.group(2)
         items.append({
             "type": "v", "idx": -1 if no_comm else verses, "label": label, "words": tokenize(body), "aliyah": aliyah, "sec": sec,
-            "plain": body, "chapter": chapter, "parasha": parasha, "noComm": no_comm, "line": line_no,
+            "plain": body, "chapter": chapter, "parasha": parasha, "noComm": no_comm, "line": line_no, "book": book,
         })
         if not no_comm:
             verses += 1
