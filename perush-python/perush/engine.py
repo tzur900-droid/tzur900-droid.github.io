@@ -1733,8 +1733,10 @@ class Engine:
         """A heading that begins a new page: a parasha, or the haftarot of the festivals."""
         if it["type"] != "h":
             return False
+        if it["text"].startswith("הפטרות "):
+            return True
         if it["noComm"]:
-            return it["text"].startswith("הפטרות ")
+            return False
         return re.match(r"^פרש(ת|ה)\s", it["text"]) is not None
 
     def contents(self, pages, first):
