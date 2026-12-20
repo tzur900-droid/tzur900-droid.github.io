@@ -1744,7 +1744,7 @@ class Engine:
             return False
         if id(it) in getattr(self, "haftara_opens", ()):
             return True
-        if it["text"].startswith("הפטרות "):
+        if it["text"].startswith("הפטרות ") or it["text"].startswith("מגילת "):
             return True
         if it["noComm"]:
             return False
@@ -1760,7 +1760,7 @@ class Engine:
                     if getattr(l, "kind", "") != "h":
                         continue
                     t = " ".join(w.text for w in l.words)
-                    if t.startswith("פרשת") or t.startswith("הפטרות"):
+                    if t.startswith("פרשת") or t.startswith("הפטרות") or t.startswith("מגילת "):
                         out.append((t, heb(first + n), 0))
                     elif t.startswith("הפטרת"):
                         out.append((t, heb(first + n), 1))

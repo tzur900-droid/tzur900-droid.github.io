@@ -160,7 +160,7 @@ def section_headings(pg):
         for l in fr.lines:
             if getattr(l, "kind", "") == "h":
                 t = " ".join(w.text for w in l.words)
-                if t.startswith("פרשת") or t.startswith("הפטרות ") or t.startswith("הפטרת "):
+                if t.startswith("פרשת") or t.startswith("הפטרות ") or t.startswith("הפטרת ") or t.startswith("מגילת "):
                     out.append((t, fr.top + l.y, prev is not None and getattr(prev, "kind", "") == "h"))
             prev = l
     return out
