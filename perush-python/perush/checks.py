@@ -138,8 +138,9 @@ def check(eng, pages):
         pre = r.get("pre") or {}
         # a parasha may begin under the short end of a haftara (see engine.HAFTARA_TAIL)
         under_tail = bool(pre.get("tail"))
-        for t, y in section_headings(pages[n]):
-            if y > eng.m + eng.head_h + eng.gm_band() + 10 and not (under_tail and t.startswith("פרשת")):
+        for t, y, under in section_headings(pages[n]):
+            # a heading right under another (a haftara under '# הפטרות …') is at the top too
+            if y > eng.m + eng.head_h + eng.gm_band() + 10 and not under and not (under_tail and t.startswith("פרשת")):
                 add("parasha", n, t)
     return out
 
@@ -151,13 +152,17 @@ def opens_section(pg, top=80):
 
 
 def section_headings(pg):
+    """(text, y, right under another heading) of the headings that open a page: a parasha,
+    a haftara, the haftarot of the festivals."""
     out = []
     for fr in pg.frames:
+        prev = None
         for l in fr.lines:
             if getattr(l, "kind", "") == "h":
                 t = " ".join(w.text for w in l.words)
-                if t.startswith("פרשת") or t.startswith("הפטרות "):
-                    out.append((t, fr.top + l.y))
+                if t.startswith("פרשת") or t.startswith("הפטרות ") or t.startswith("הפטרת "):
+                    out.append((t, fr.top + l.y, prev is not None and getattr(prev, "kind", "") == "h"))
+            prev = l
     return out
 
 

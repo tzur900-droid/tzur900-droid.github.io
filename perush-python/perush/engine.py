@@ -1702,6 +1702,15 @@ class Engine:
     def run(self):
         # a section of text with commentary or without (a haftara); a new parasha, and the
         # haftarot of the festivals, begin a section of their own, on a new page
+        # a haftara begins a page of its own, as a parasha does (never under the end of the
+        # parasha or of another haftara) — but right under '# הפטרות …', which heads it
+        self.haftara_opens = set()
+        prev = None
+        for it in self.all_items:
+            if (it["type"] == "h" and it["text"].startswith("הפטרת ")
+                    and not (prev and prev["type"] == "h" and prev["text"].startswith("הפטרות "))):
+                self.haftara_opens.add(id(it))
+            prev = it
         sections = []
         for it in self.all_items:
             if sections and sections[-1]["noComm"] == it["noComm"] and not self.opens_page(it):
@@ -1720,7 +1729,7 @@ class Engine:
                 after = sections[si + 2] if si + 2 < len(sections) else None
                 self.after_plain = after
                 self.comm_after_plain = bool(after and not after["noComm"] and not self.opens_page(after["items"][0]))
-                self.run_comm(sec["items"], nxt["items"] if nxt and nxt["noComm"] else None)
+                self.run_comm(sec["items"], nxt["items"] if nxt and nxt["noComm"] and not self.opens_page(nxt["items"][0]) else None)
         pages = []
         first = int(self.P.get("firstPage") or 1)
         for n, (r, chapter, parasha) in enumerate(self.pages):
@@ -1730,9 +1739,11 @@ class Engine:
         return pages
 
     def opens_page(self, it):
-        """A heading that begins a new page: a parasha, or the haftarot of the festivals."""
+        """A heading that begins a new page: a parasha, a haftara, or the haftarot of the festivals."""
         if it["type"] != "h":
             return False
+        if id(it) in getattr(self, "haftara_opens", ()):
+            return True
         if it["text"].startswith("הפטרות "):
             return True
         if it["noComm"]:
