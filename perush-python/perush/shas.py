@@ -3895,7 +3895,7 @@ class Book:
         unit_k = {u.ref: k for k, u in enumerate(units) if u.kind == "p"}
         loose_of = {}
         top = -1
-        self.c_at = []
+        self.c_at, dhs = [], []
         last_k, last_q = None, 0
         for e in self.comm:
             k = unit_k.get(e["para"])
@@ -3909,7 +3909,12 @@ class Book:
                 # (the dibbur's words in the passage, from where the comment before it is
                 # on: the comments go in the Rif's order, and the same words may come twice;
                 # a dibbur of one word too, of three letters or more)
-                if len(dh) >= 2 or (len(dh) == 1 and len(dh[0]) >= 3):
+                # (one word only where it is a dibbur, ending with its full stop: not
+                # "כתב" of "כתב הריטב"א")
+                one = len(dh) == 1 and len(dh[0]) >= 3 and e.get("dh_len", 0) and \
+                    re.search(r"[.:]$", e["tokens"][e["dh_len"] - 1][0])
+                dhs.append((k, dh) if (len(dh) >= 2 or one) else None)
+                if len(dh) >= 2 or one:
                     start = last_q if last_k == k else 0
                     hit = lambda r: next((q for q in r if ws[q:q + len(dh)] == dh), None)
                     q = hit(range(start, len(ws) - len(dh) + 1))
@@ -3920,8 +3925,25 @@ class Book:
                         last_k, last_q = k, q
                 if at is None:
                     at = self.off[k] + len(units[k].words) - 1
+            if k is None:
+                dhs.append(None)
             self.c_at.append(found)
             self.c_pmax.append(at if at is not None else (self.c_pmax[-1] if self.c_pmax else -1))
+        # (the same words twice in a passage: a comment found further on than the comments
+        # after it takes the place of its words before theirs, where they are there too)
+        lim = float("inf")
+        for i in range(len(self.c_at) - 1, -1, -1):
+            at = self.c_at[i]
+            if at is not None and at > lim and dhs[i]:
+                k, dh = dhs[i]
+                ws = loose_of[k]
+                qs = [q for q in range(len(ws) - len(dh) + 1) if ws[q:q + len(dh)] == dh
+                      and self.off[k] + q + len(dh) - 1 <= lim]
+                if qs:
+                    at = self.off[k] + qs[-1] + len(dh) - 1
+                    self.c_at[i] = self.c_pmax[i] = at
+            if at is not None:
+                lim = min(lim, at)
         # (in the commentary's order: a comment on a place further on, among comments on
         # this one, goes with them; each at the latest where the comments after it are)
         low = float("inf")
