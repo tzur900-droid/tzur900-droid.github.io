@@ -1196,6 +1196,12 @@ def close_form(a, b):
 EDGE_QUIET = None
 
 
+def _cf(a, b):
+    """close_form, or the same word with another letter before it (דלא, לא): for the two
+    words the bold already has at its edge, against the source's."""
+    return close_form(a, b) or (len(_bare(a)) >= 2 and _bare(a) == _bare(b))
+
+
 def _bare(w):
     """A word without one letter of ו, ד, ל, ב, ש, כ, מ or ה before it (two letters left)."""
     w = norm(w)
@@ -1296,7 +1302,7 @@ def edge_words(toks, val, srcs, start=0, most=8, quiet=None):
                     xa = w1(e + 1) if e + 1 < n and ok(e + 1) else None
                     xb = w1(e + 2) if e + 2 < n and ok(e + 2) else None
                     if not c0 and xa is not None and xb is not None and s3 is not None and \
-                            close_form(xa, s2) and close_form(xb, s3) and len(norm(xa)) >= 3:
+                            (close_form(xa, s2) or _bare(xa) == _bare(s2)) and close_form(xb, s3) and len(norm(xa)) >= 3:
                         return [e + 1, e + 2]
                     if x1 is None:
                         return []
@@ -1311,7 +1317,7 @@ def edge_words(toks, val, srcs, start=0, most=8, quiet=None):
                 take = []
                 for S in S_:
                     for i in range(len(S) - 2):
-                        if close_form(W[-2], S[i]) and close_form(W[-1], S[i + 1]):
+                        if _cf(W[-2], S[i]) and _cf(W[-1], S[i + 1]):
                             take = match(i)
                             if take:
                                 break
@@ -1355,7 +1361,7 @@ def edge_words(toks, val, srcs, start=0, most=8, quiet=None):
                     for tk in takes:
                         prv = [w for x in tk for w in lw(x)]
                         strict = len(tk) == 1 and not one
-                        if prv and any(close_form(W[0], S[i]) and close_form(W[1], S[i + 1]) and i - len(prv) >= 0 and
+                        if prv and any(_cf(W[0], S[i]) and _cf(W[1], S[i + 1]) and i - len(prv) >= 0 and
                                        all((same_word(x, S[i - len(prv) + z]) if strict else
                                             close_form(x, S[i - len(prv) + z]) or
                                             # (the first word of the quotation with another letter
@@ -3995,6 +4001,14 @@ class Book:
                 col.append(Line(cur, right, w, nat, self.lh_comm, self.st_comm, "justify", end, y))
                 y += self.lh_comm
                 i = j
+            # (a label, גמ' or מתני', at the very end of a column, cut off from the words it
+            # opens: it goes on to the next column with them, as the user marked)
+            if col and i < n and len(col[-1].words) > 1 and getattr(col[-1].words[-1], "role", None) == ROLES.get("clab", ROLES.get("label")):
+                ln = col[-1]
+                last_w = ln.words.pop()
+                ln.natural -= sp + last_w.w
+                ln.last = True
+                i -= 1
             cols.append(col)
         return cols, i
 
