@@ -368,6 +368,10 @@ def extend_dibburim(comm, rif, most=6):
                         e2, q = e2 + 1, q + 1
                         if re.search(r"[.:]$", toks[e2 - 1][0]):
                             break
+                    # (the comment's own dibbur grown: its length too, or the words added
+                    # come out in Rashi's letters where they are his, "שלום" | "אהלך")
+                    if k < e.get("dh_len", 0) < e2:
+                        e["dh_len"] = e2
             k = e2
     return count
 
@@ -3906,6 +3910,8 @@ class Book:
                 if at is None:
                     at = self.off[k] + len(units[k].words) - 1
             self.c_pmax.append(at if at is not None else (self.c_pmax[-1] if self.c_pmax else -1))
+        # (each comment's own place, before the order below: for the check of the pages)
+        self.c_at = list(self.c_pmax)
         # (in the commentary's order: a comment on a place further on, among comments on
         # this one, goes with them; each at the latest where the comments after it are)
         low = float("inf")
@@ -6186,6 +6192,25 @@ def check_layout(book, rosh_pages, rif_pages):
                 else:
                     continue
                 break
+    # each comment on the page of the words of its dibbur hamatchil in the Rif, or on the
+    # page facing it (the same opening of the book: page 1 is a left-hand page, so pages
+    # 2k and 2k+1 face each other) -- never over a turn of the page
+    if rif_pages and book.comm and getattr(book, "c_at", None):
+        spread = lambda n: (off + n + 1) // 2
+        bs = [pg.get("b", 0) for pg in rif_pages]
+        cs = [pg.get("cptr", 0) for pg in rif_pages]
+        for k, e in enumerate(book.comm):
+            at = book.c_at[k]
+            c0 = e.get("c_start")
+            if at is None or at < 0 or c0 is None:
+                continue
+            pw = bisect.bisect_right(bs, at)           # the page with Rif word at
+            pc = bisect.bisect_right(cs, c0) - 1       # the page the comment begins on
+            if pw >= len(rif_pages) or pc < 0:
+                continue
+            if spread(pw) != spread(pc):
+                out.append({"kind": "dh_page", "page": off + pc + 1, "entry": id(e),
+                            "detail": f"עמ' {off + pw + 1} -> {off + pc + 1}: " + " ".join(t[0] for t in e["tokens"][:6])})
     # a comment of the commentary in its own order, away from its passage: is it printed on
     # a page that has the passage, or the page after it?
     if rif_pages and book.comm:

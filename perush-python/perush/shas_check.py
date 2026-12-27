@@ -321,6 +321,10 @@ def text_checks(rosh, rif, comm, m, path=TEXT_CHECKS):
         elif kind == "first":
             g = next((t for t in toks if t[1] == "gem"), None)
             ok = g is not None and g[0].startswith(text)
+        elif kind == "dh" and part == "comm":
+            # the words a comment opens with, all of them its dibbur hamatchil
+            w = [norm(x) for x in text.split()]
+            ok = any([norm(t[0]) for t in e["tokens"][:len(w)]] == w and e.get("dh_len", 0) >= len(w) for e in comm)
         elif kind in ("plain", "word"):
             w = [norm(x) for x in text.split()]
             seq = [norm(t[0]) for t in toks]
