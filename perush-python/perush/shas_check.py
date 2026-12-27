@@ -501,11 +501,11 @@ def general_checks(rosh, rif, comm, m):
                     elif ch == ")":
                         depth -= 1
                 if depth < 0:
-                    out.append({"kind": "paren", "where": f"{m} {part}",
+                    out.append({"kind": "paren", "fixed": False, "where": f"{m} {part}",
                                 "text": " ".join(str(x[0]) for x in toks[max(0, k - 4):k + 4])})
                     depth = 0
             if depth > 0:
-                out.append({"kind": "paren", "where": f"{m} {part}",
+                out.append({"kind": "paren", "fixed": False, "where": f"{m} {part}",
                             "text": " ".join(str(x[0]) for x in toks[-8:])})
     rifw = {}
     for j, p in enumerate(rif):
@@ -522,12 +522,12 @@ def general_checks(rosh, rif, comm, m):
             # (the words before and after it, three in a row in the Rif: one quotation)
             a_, b_, c_ = loose(toks[k - 1][0]) if k else "", loose(w), loose(str(toks[k + 1][0]))
             if k and a_ and (a_, b_, c_) in pairs and k + 1 != dl:
-                out.append({"kind": "stop", "where": f"{m} comm",
+                out.append({"kind": "stop", "fixed": False, "where": f"{m} comm",
                             "text": " ".join(str(x[0]) for x in toks[max(0, k - 3):k + 4])})
         if dl and dl < len(toks) and toks[dl][1] == "rashi" and isinstance(toks[dl - 1][0], str) \
                 and not toks[dl - 1][0].endswith((".", ":")):
             a_, b_ = loose(toks[dl - 1][0]), loose(str(toks[dl][0]))
             if any(ref[q] == a_ and ref[q + 1] == b_ for q in range(len(ref) - 1)):
-                out.append({"kind": "dh_cut", "where": f"{m} comm",
+                out.append({"kind": "dh_cut", "fixed": False, "where": f"{m} comm",
                             "text": " ".join(str(x[0]) for x in toks[:dl + 3])})
     return out

@@ -1200,6 +1200,43 @@ def close_form(a, b):
 EDGE_QUIET = None
 
 
+RABBI_FORMS = {p + r for p in ("", "ו", "ד", "כ", "ל", "וד", "וכ", "ול", "מ", "ומ")
+               for r in ("ר'", "רבי", "רב", "רבן", "רבה")}
+NOT_NAME = {"אמר", "אומר", "סבר", "סבירא", "ליה", "לה", "היא", "הוא", "לא", "ולא", "דאמר", "אלא", "הלכה",
+            "הלכתא", "הכי", "משום", "דתנן", "תנן", "קאמר", "פליג", "מודה", "מתיר", "אוסר", "פוטר", "מחייב",
+            "דקאמר", "כוותיה", "על", "את", "של", "אף", "אי", "אם", "כי", "וכו", "כו", "היינו", "דהא", "והא"}
+
+
+def name_only_plain(comm):
+    """A stretch bold as Rashi's that is a sage's name and nothing more ("כר' יוחנן בן
+    ברוקה" in "והכי הלכתא ולא כר' יוחנן בן ברוקה", Rashi's being "הלכה כר' יוחנן בן ברוקה"):
+    the name is not Rashi's saying; plain. -> words made plain."""
+    forms, stop = {loose(x) for x in RABBI_FORMS}, {loose(x) for x in NOT_NAME}
+    n = 0
+    for e in comm:
+        toks, dl = e["tokens"], e.get("dh_len", 0)
+        k = dl
+        while k < len(toks):
+            if toks[k][1] != "rashi":
+                k += 1
+                continue
+            a = k
+            while k < len(toks) and toks[k][1] == "rashi":
+                k += 1
+            ws = [loose(str(t[0])) for t in toks[a:k]]
+            # (not right after a dibbur: there it is Rashi's whole saying on it, "אמרו לו.
+            # לרבי עקיבא")
+            if 2 <= len(ws) <= 5 and ws[0] in forms and not any(w in stop for w in ws[1:]) and a > dl \
+                    and not str(toks[a - 1][0]).endswith((".", ":")) \
+                    and not any(str(t[0]).rstrip(".:").endswith(("'", '"')) and len(loose(str(t[0]))) <= 1 for t in toks[a + 1:k]):
+                if os.environ.get("SHOW_DH_ONLY"):
+                    print("NAME_ONLY", " ".join(str(t[0]) for t in toks[max(0, a - 4):k + 3]))
+                for t in toks[a:k]:
+                    t[1] = False
+                n += k - a
+    return n
+
+
 def dibbur_only_plain(comm):
     """A stretch bold as Rashi's whose words are all his dibbur hamatchil -- the Gemara's
     words, nothing of what he says on them -- the commentator saying them in his own words
@@ -5697,6 +5734,79 @@ def plain_refs(toks):
 TYPOS = os.path.join(os.path.dirname(__file__), "..", "data", "typos.txt")
 
 
+FINAL = {"כ": "ך", "מ": "ם", "נ": "ן", "פ": "ף", "צ": "ץ"}
+
+
+def shas_counts(root):
+    """How often each word, and each two words one after the other, come in the whole
+    Talmud of the library (the Gemara of every masechet, Rashi, the Rif, the Rosh and the
+    commentaries on the Rif): (one, two). Counted once, kept beside the library."""
+    import pickle
+    from collections import Counter
+    cache = os.path.join(root, ".shas_counts.pkl")
+    if os.path.exists(cache):
+        try:
+            return pickle.load(open(cache, "rb"))
+        except Exception:
+            pass
+    one, two = Counter(), Counter()
+    base = os.path.join(root, "אוצריא", "תלמוד בבלי")
+    for dirpath, _, files in os.walk(base):
+        rel = os.path.relpath(dirpath, base)
+        if not (rel.startswith("סדר") or rel.startswith(os.path.join("ראשונים", "רשי"))
+                or rel.startswith(os.path.join("ראשונים", "ריף")) or rel.startswith(os.path.join("ראשונים", "רא"))):
+            continue
+        for f in files:
+            if not f.endswith(".txt"):
+                continue
+            t = open(os.path.join(dirpath, f), encoding="utf-8", errors="ignore").read()
+            ws = re.findall(r"[א-ת]+", re.sub(r"<[^>]+>", " ", t))
+            one.update(ws)
+            two.update(zip(ws, ws[1:]))
+    two = Counter({k: v for k, v in two.items() if v >= 2})
+    try:
+        tmp = cache + f".{os.getpid()}"
+        pickle.dump((one, two), open(tmp, "wb"))
+        os.replace(tmp, cache)
+    except Exception:
+        pass
+    return one, two
+
+
+def split_glued(rosh, rif, comm, counts):
+    """Two words glued in the source, a space lost ("שלאהפילה" for "שלא הפילה"): a word
+    found nowhere else in the whole Talmud (shas_counts), that splits into two words which
+    come one after the other there again and again. -> words split."""
+    one, two = counts
+    n = 0
+    for lists in ([p for x in rosh for p in x["paras"]], [p["tokens"] for p in rif], [e["tokens"] for e in comm]):
+        for toks in lists:
+            k = 0
+            while k < len(toks):
+                t = toks[k]
+                w = t[0]
+                m_ = re.fullmatch(r"([^א-ת]*)([א-ת]{6,})([^א-ת]*)", w) if isinstance(w, str) and t[1] in (False, True, "rashi", "dh") else None
+                if not m_ or one[m_.group(2)] > 1:
+                    k += 1
+                    continue
+                core_, best = m_.group(2), None
+                for i in range(2, len(core_) - 2):
+                    a, b = core_[:i], core_[i:]
+                    a = a[:-1] + FINAL.get(a[-1], a[-1])
+                    sc = two[(a, b)]
+                    ok = sc >= 3 and one[a] >= 30 and one[b] >= 5
+                    if ok and (best is None or sc > best[0]):
+                        best = (sc, a, b)
+                if best:
+                    if os.environ.get("SHOW_GLUED"):
+                        print("GLUED", w, "->", best[1], best[2], best[0])
+                    a = best[1] + ("'" if best[1] in ("ר", "דר", "ור", "כר", "לר", "מר") and best[2] not in ("זוטרא",) else "")
+                    toks[k:k + 1] = [[m_.group(1) + a] + list(t[1:]), [best[2] + m_.group(3)] + list(t[1:])]
+                    n += 1
+                k += 1
+    return n
+
+
 def fix_typos(m, rosh, rif, comm, path=TYPOS):
     """Misprints in the source's text the user found ("דמשמום" for "דמשום"), one per line
     of data/typos.txt: masechet | rosh/rif/comm | the word as printed | as it should be.
@@ -5795,6 +5905,7 @@ def load_masechet(root, m, found=None):
     comm = parse_comm(read(s["comm"])) if s["comm"] else []
     report = []
     report.append(f"{fix_typos(m, rosh, rif, comm)} טעויות דפוס בטקסט שתוקנו (data/typos.txt)")
+    report.append(f"{split_glued(rosh, rif, comm, shas_counts(root))} מילים דבוקות שהופרדו (שלאהפילה: שלא הפילה)")
     # (a passage of the Rif whose words are strewn with quotation marks in the middle,
     # "דמ"אן דאיפ"סיקא רג"ליה": marks of the source's, not abbreviations; left out)
     for p_ in rif:
@@ -6494,6 +6605,7 @@ def prepare_masechet(root, m, fix=None):
             toks[k] = view["tokens"][i_]
         _again += sum(1 for i_, t in enumerate(view["tokens"]) if t[1] != before[i_])
     report.append(f"ב{comm_name} {_again} מילים נוספו בקצות לשון רש\"י ובין חלקיה")
+    report.append(f"ב{comm_name} {name_only_plain(comm)} מילים שהן רק שם של חכם (כר' יוחנן בן ברוקה) - רגילות")
     report.append(f"ב{comm_name} {dibbur_only_plain(comm)} מילים של דיבור המתחיל של רש\"י בלבד (לשון הגמרא) בלי פירושו - רגילות")
     # ("עובד כוכבים" one word in the commentary too: never half of it Rashi's bold)
     _pairs = 0
