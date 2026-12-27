@@ -3895,23 +3895,33 @@ class Book:
         unit_k = {u.ref: k for k, u in enumerate(units) if u.kind == "p"}
         loose_of = {}
         top = -1
+        self.c_at = []
+        last_k, last_q = None, 0
         for e in self.comm:
             k = unit_k.get(e["para"])
-            at = None
+            at = found = None
             if k is not None:
                 if k not in loose_of:
                     loose_of[k] = [loose(w.text) for w in units[k].words]
                 ws = loose_of[k]
                 dh = [loose(t[0]) for t in e["tokens"][:e.get("dh_len", 0)] if norm(t[0]) not in SKIP_DH]
                 dh = [x for x in dh if x][:3]
-                if len(dh) >= 2:
-                    at = next((self.off[k] + q for q in range(len(ws) - len(dh) + 1)
-                               if ws[q:q + len(dh)] == dh), None)
+                # (the dibbur's words in the passage, from where the comment before it is
+                # on: the comments go in the Rif's order, and the same words may come twice;
+                # a dibbur of one word too, of three letters or more)
+                if len(dh) >= 2 or (len(dh) == 1 and len(dh[0]) >= 3):
+                    start = last_q if last_k == k else 0
+                    hit = lambda r: next((q for q in r if ws[q:q + len(dh)] == dh), None)
+                    q = hit(range(start, len(ws) - len(dh) + 1))
+                    if q is None and start:
+                        q = hit(range(0, len(ws) - len(dh) + 1))
+                    if q is not None:
+                        found = at = self.off[k] + q + len(dh) - 1
+                        last_k, last_q = k, q
                 if at is None:
                     at = self.off[k] + len(units[k].words) - 1
+            self.c_at.append(found)
             self.c_pmax.append(at if at is not None else (self.c_pmax[-1] if self.c_pmax else -1))
-        # (each comment's own place, before the order below: for the check of the pages)
-        self.c_at = list(self.c_pmax)
         # (in the commentary's order: a comment on a place further on, among comments on
         # this one, goes with them; each at the latest where the comments after it are)
         low = float("inf")
