@@ -4436,7 +4436,10 @@ class Book:
         must come with it, sits better on the pages after it). On the first page of an
         opening also the page whose comments may wait for the page facing it (the rule: a
         comment on the page of its words, or the other page of the same opening)."""
-        self.ahead_frac = 0.5 if opens else 0.0
+        # (a comment on the page of its words only -- not on the page facing it either,
+        # as the user asked: none ahead, none left for the next page)
+        opens = False
+        self.ahead_frac = 0.0
         first = self.page_at(a, cptr, min_text, opens)
         out = [first]
         if opens and not first["at_end"]:
@@ -6468,9 +6471,8 @@ def check_layout(book, rosh_pages, rif_pages):
                 else:
                     continue
                 break
-    # each comment on the page of the words of its dibbur hamatchil in the Rif, or on the
-    # page facing it (the same opening of the book: page 1 is a left-hand page, so pages
-    # 2k and 2k+1 face each other) -- never over a turn of the page
+    # each comment on the page of the words of its dibbur hamatchil in the Rif (not the
+    # page facing it either, as the user asked)
     if rif_pages and book.comm and getattr(book, "c_at", None):
         spread = lambda n: (off + n + 1) // 2
         bs = [pg.get("b", 0) for pg in rif_pages]
@@ -6484,7 +6486,7 @@ def check_layout(book, rosh_pages, rif_pages):
             pc = bisect.bisect_right(cs, c0) - 1       # the page the comment begins on
             if pw >= len(rif_pages) or pc < 0:
                 continue
-            if spread(pw) != spread(pc):
+            if pw != pc:
                 out.append({"kind": "dh_page", "page": off + pc + 1, "entry": id(e),
                             "detail": f"עמ' {off + pw + 1} -> {off + pc + 1}: " + " ".join(t[0] for t in e["tokens"][:6])})
     # a comment of the commentary in its own order, away from its passage: is it printed on
