@@ -4378,8 +4378,14 @@ class Book:
                 n_ = cptr + q["n"]
                 # (the comments owed by the words of the page, in the commentary's order: the
                 # last of them begins on it)
+                # (the comments owed by the words of the page, in the commentary's order: the
+                # last of them begins on it -- or, where it is one very long comment with
+                # another on the same words after it, at least the first of those new)
                 due = bisect.bisect_left(self.c_pmax, x)
-                if n_ <= cptr or (due and starts[due - 1] >= n_) or self.hole(q) > 1.5 * self.lh_comm:
+                first_new = bisect.bisect_left(self.c_pmax, r["b"])
+                if n_ <= cptr or (due and starts[due - 1] >= n_ and
+                                  (first_new >= len(starts) or starts[first_new] >= n_ or n_ - starts[first_new] < 200)) \
+                        or self.hole(q) > 1.5 * self.lh_comm:
                     continue
                 q["cnext"] = n_
                 q["runs_on"] = True
