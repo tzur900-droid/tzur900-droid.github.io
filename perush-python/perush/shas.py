@@ -4059,6 +4059,11 @@ class Book:
             req = self.c_upto(completed[-1]) if completed else cptr
             if getattr(self, "strict", True):
                 req = max(req, self.c_until(b))
+            # (and none ahead of its dibbur over a turn of the page: a comment on words of
+            # the next page only on a page that opens an opening, the next page facing it,
+            # and not further on than about half of what this page has of the Rif)
+            ahead = int(getattr(self, "ahead_frac", 0.0) * (b - a))
+            avail = max(req, min(avail, self.c_until(min(self.total, b + ahead))))
         else:
             avail = req = cptr
             back = [x.ref for x in self.units[:self.unit_at(a) if a < self.total else len(self.units)] if x.kind == "p"]
@@ -4257,11 +4262,12 @@ class Book:
         lines = list(r["text"]) + [l for c in r["cols"] for l in c]
         return self.H - max((l.y + l.h for l in lines), default=0.0)
 
-    def page_at(self, a, cptr, min_text):
+    def page_at(self, a, cptr, min_text, opens=False):
         """The page the rules give from word a of the Rif and cptr of the commentary (the
         Rif as far as it goes on it)."""
         r = self.rif_page(a, cptr, min_text)
-        if not r["at_end"] and self.hole(r) > 3 * self.lh_comm:
+        # (comments left for the next page only where it faces this one: never over a turn)
+        if opens and not r["at_end"] and self.hole(r) > 3 * self.lh_comm:
             # the comments on the next words of the Rif are too long for it: rather the
             # rule of the passages (their comments when they end) than a hole here
             self.strict = False
@@ -4278,7 +4284,8 @@ class Book:
         must come with it, sits better on the pages after it). On the first page of an
         opening also the page whose comments may wait for the page facing it (the rule: a
         comment on the page of its words, or the other page of the same opening)."""
-        first = self.page_at(a, cptr, min_text)
+        self.ahead_frac = 0.5 if opens else 0.0
+        first = self.page_at(a, cptr, min_text, opens)
         out = [first]
         if opens and not first["at_end"]:
             self.strict = False
