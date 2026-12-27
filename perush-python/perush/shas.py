@@ -5678,6 +5678,40 @@ def fix_typos(m, rosh, rif, comm, path=TYPOS):
                     toks[k:k + 1] = [[mm.group(1)] + list(toks[k][1:]), [mm.group(2)] + list(toks[k][1:])]
                     n += 1
                 k += 1
+    # (a closing bracket with no bracket opened before it, "לא החרים)רבינו גרשון ז"ל (על
+    # אשתו)": a slip of the source; out, the words kept -- printed alone it is a bracket
+    # turned the wrong way)
+    for part, lists in seqs.items():
+        for toks in lists:
+            depth = 0
+            for t in toks:
+                w = t[0]
+                if not isinstance(w, str):
+                    continue
+                out_ = []
+                for ch in w:
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        if depth == 0:
+                            n += 1
+                            continue
+                        depth -= 1
+                    out_.append(ch)
+                if len(out_) != len(w):
+                    t[0] = "".join(out_)
+    # (a misprint of more than one word: the words around it say where, "אין כאן. מקח")
+    for part, table in fixes.items():
+        for toks in seqs.get(part, []):
+            for wrong, right in table.items():
+                ws, rs = wrong.split(), right.split()
+                if len(ws) < 2 or len(ws) != len(rs):
+                    continue
+                for k in range(len(toks) - len(ws) + 1):
+                    if all(isinstance(toks[k + q][0], str) and toks[k + q][0] == ws[q] for q in range(len(ws))):
+                        for q in range(len(ws)):
+                            toks[k + q][0] = rs[q]
+                        n += 1
     for part, table in fixes.items():
         for toks in seqs.get(part, []):
             k = 0
