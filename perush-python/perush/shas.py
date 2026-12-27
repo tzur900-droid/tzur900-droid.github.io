@@ -4376,8 +4376,10 @@ class Book:
                 if q["mode"] != "long" or q["th"] > self.H + EPS or q["total"] > self.H + EPS:
                     break
                 n_ = cptr + q["n"]
-                due = [k for k, at in enumerate(self.c_at) if at is not None and a <= at < x]
-                if n_ <= cptr or any(starts[k] >= n_ for k in due) or self.hole(q) > 1.5 * self.lh_comm:
+                # (the comments owed by the words of the page, in the commentary's order: the
+                # last of them begins on it)
+                due = bisect.bisect_left(self.c_pmax, x)
+                if n_ <= cptr or (due and starts[due - 1] >= n_) or self.hole(q) > 1.5 * self.lh_comm:
                     continue
                 q["cnext"] = n_
                 q["runs_on"] = True
