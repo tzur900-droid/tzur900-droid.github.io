@@ -1253,6 +1253,8 @@ def dibbur_only_plain(comm):
             ents.append((q[:i_], q[i_ + 1:]))
         near_ents = list(ents)
         ents += e.get("rashi_all") or []
+        if os.environ.get("DEBUG_DHO") and any(str(t[0]) == os.environ["DEBUG_DHO"] for t in e["tokens"]):
+            print("DHO-E", len(near_ents), len(ents), e.get("dh_len"), [(str(t[0]), t[1]) for t in e["tokens"] if t[1] == "rashi"][:40])
         if not ents:
             continue
         toks, dl = e["tokens"], e.get("dh_len", 0)
