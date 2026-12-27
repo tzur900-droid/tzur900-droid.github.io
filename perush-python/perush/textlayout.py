@@ -151,6 +151,11 @@ def break_lines(words, base, lh, width_at, y0=0.0, align="justify", tight=1.0):
             nat += sp + words[j].w
             cur.append(words[j])
             j += 1
+        # (a word that opens what follows it -- the label גמ' or מתני' -- never the last of a
+        # line: it goes on to the next line with the words it opens)
+        if len(cur) > 1 and j < n and getattr(cur[-1], "keep_next", False):
+            nat -= sp + cur.pop().w
+            j -= 1
         end = j >= n or getattr(words[j], "brk", False) or getattr(words[j], "line", None) == "center"
         lines.append(Line(cur, right, w, nat, lh, base, align, end, y))
         y += lh

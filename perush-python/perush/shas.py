@@ -1267,6 +1267,8 @@ def dibbur_only_plain(comm):
             if len(ws) < 2:
                 continue
             in_dh = any(len(d) >= 2 and all(has(w, d, i == len(ws) - 1) for i, w in enumerate(ws)) for d, _ in ents)
+            if os.environ.get("DEBUG_DHO") and os.environ["DEBUG_DHO"] in " ".join(str(t[0]) for t in toks[a:k]):
+                print("DHO", ws, [d for d, _ in ents][:30])
             in_words = any(sum(1 for w in ws if has(w, wd, False)) * 2 >= len(ws) for _, wd in ents)
             if in_dh and not in_words:
                 if os.environ.get("SHOW_DH_ONLY"):
@@ -3628,6 +3630,8 @@ class Book:
             out.append(Word(w, s_, width(s_, w), t[2] if len(t) > 2 else None))
             # its part in the text, for the character styles of InDesign
             out[-1].role = ROLES.get(bold) if isinstance(bold, str) else ("ציטוט" if bold else "טקסט")
+            if bold in ("label", "clab"):
+                out[-1].keep_next = True
         return out
 
     def marker(self, day, st):
@@ -4119,7 +4123,7 @@ class Book:
                     j += 1
                 # (a label, גמ' or מתני', never the last word of a line: it goes on to the
                 # next line with the words it opens)
-                if len(cur) > 1 and j < n and getattr(cur[-1], "role", None) == ROLES["clab"]:
+                if len(cur) > 1 and j < n and getattr(cur[-1], "keep_next", False):
                     nat -= sp + cur.pop().w
                     j -= 1
                 # a line before a long comment that begins a line of its own: not stretched
@@ -4129,7 +4133,7 @@ class Book:
                 i = j
             # (a label, גמ' or מתני', at the very end of a column, cut off from the words it
             # opens: it goes on to the next column with them, as the user marked)
-            if col and i < n and len(col[-1].words) > 1 and getattr(col[-1].words[-1], "role", None) == ROLES.get("clab", ROLES.get("label")):
+            if col and i < n and len(col[-1].words) > 1 and getattr(col[-1].words[-1], "keep_next", False):
                 ln = col[-1]
                 last_w = ln.words.pop()
                 ln.natural -= sp + last_w.w
@@ -5885,13 +5889,20 @@ def fix_typos(m, rosh, rif, comm, path=TYPOS):
                     elif ch == ")":
                         if depth == 0:
                             n += 1
+                            out_.append(" ")       # (between two words: a space)
                             continue
                         depth -= 1
                     out_.append(ch)
-                if len(out_) != len(w):
+                if "".join(out_) != w:
                     t[0] = "".join(out_)
-            # (a bracket alone, taken out: nothing left of its word)
-            toks[:] = [t for t in toks if not (isinstance(t[0], str) and t[0] == "")]
+            # (a bracket alone, taken out: nothing left of its word; between two words, two)
+            new = []
+            for t in toks:
+                if isinstance(t[0], str) and " " in t[0]:
+                    new += [[x] + list(t[1:]) for x in t[0].split()]
+                else:
+                    new.append(t)
+            toks[:] = [t for t in new if not (isinstance(t[0], str) and t[0] == "")]
     # (a misprint of more than one word: the words around it say where, "אין כאן. מקח")
     for part, table in fixes.items():
         for toks in seqs.get(part, []):
@@ -6471,9 +6482,10 @@ def check_layout(book, rosh_pages, rif_pages):
         if not pg["text"]:
             out.append({"kind": "comm_only", "page": off + n + 1, "detail": "עמוד של מפרש בלבד"})
         # a label (גמ', מתני') never the last word of a line, cut off from the words it opens
-        for col in pg["cols"]:
+        # (in the Rif and in the commentary)
+        for col in [pg["text"][:-1]] + [c[:-1] for c in pg["cols"]]:
             for l in col:
-                if len(l.words) > 1 and getattr(l.words[-1], "role", None) == ROLES["clab"]:
+                if len(l.words) > 1 and getattr(l.words[-1], "keep_next", False):
                     out.append({"kind": "label_end", "page": off + n + 1, "detail": "גמ'/מתני' בסוף שורה"})
         # no line of the Rif on a line of the commentary
         R, cw = book.W, book.wide
