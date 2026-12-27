@@ -1251,6 +1251,8 @@ def dibbur_only_plain(comm):
         for q in e.get("rashi_loose") or []:
             i_ = q.index(None)
             ents.append((q[:i_], q[i_ + 1:]))
+        near_ents = list(ents)
+        ents += e.get("rashi_all") or []
         if not ents:
             continue
         toks, dl = e["tokens"], e.get("dh_len", 0)
@@ -1269,7 +1271,7 @@ def dibbur_only_plain(comm):
             in_dh = any(len(d) >= 2 and all(has(w, d, i == len(ws) - 1) for i, w in enumerate(ws)) for d, _ in ents)
             if os.environ.get("DEBUG_DHO") and os.environ["DEBUG_DHO"] in " ".join(str(t[0]) for t in toks[a:k]):
                 print("DHO", ws, [d for d, _ in ents][:30])
-            in_words = any(sum(1 for w in ws if has(w, wd, False)) * 2 >= len(ws) for _, wd in ents)
+            in_words = any(sum(1 for w in ws if has(w, wd, False)) * 2 >= len(ws) for _, wd in near_ents)
             if in_dh and not in_words:
                 if os.environ.get("SHOW_DH_ONLY"):
                     print("DH_ONLY", " ".join(str(t[0]) for t in toks[max(0, a - 4):k + 3]))
@@ -6003,6 +6005,9 @@ def load_masechet(root, m, found=None):
                         x["id"] = len(rashi)
                         rashi.append(x)
             gl = read(s["gemara"][0])
+            # (every dibbur of Rashi on the masechet, with his words: for a stretch of the
+            # commentary that is a dibbur of his alone, wherever it is)
+            all_rashi = [(list(x["dh"]), list(x["words"])) for x in rashi]
             amudim = passage_amudim(rif, gl)
             # (where the Gemara alignment goes far from the Rif's own marks, "(דף מא.)", the
             # Rif's marks are right: the passage is on the amud its marks say)
@@ -6152,6 +6157,7 @@ def load_masechet(root, m, found=None):
                 e["near"] = near
                 e["rashi_seqs"] = [[stem2(w) for w in x["dh"]] + [None] + [stem2(w) for w in x["words"]] for x in near]
                 e["rashi_loose"] = [list(x["dh"]) + [None] + list(x["words"]) for x in near]
+                e["rashi_all"] = all_rashi
                 n += mark_rashi_through_refs(e, near, gem, weak)
             report.append(f"ב{s['comm_name']} הודגשו {n} מילים מרש\"י")
             # (a stretch with no saying of Rashi like it near the place, about the same daf
@@ -6685,6 +6691,7 @@ def prepare_masechet(root, m, fix=None):
     for e in comm:
         e.pop("rashi_seqs", None)
         e.pop("rashi_loose", None)
+        e.pop("rashi_all", None)
     issues += text_checks(rosh, rif, comm, m)
     from .shas_check import general_checks
     issues += general_checks(rosh, rif, comm, m)
