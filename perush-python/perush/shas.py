@@ -5696,6 +5696,15 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
                         out.append(toks[k])
                         k += 1
                         continue
+                # ("במסכת שבת (דף נה.)": the name said in the text, after מסכת, stays in it --
+                # "במסכת שבת (נה.)", not "במסכת (שבת נה.)")
+                if nm and place == list(nm[0]) and out and out[-1][1] in (False, True, "rashi") and \
+                        norm(out[-1][0]) in ("מסכת", "במסכת", "דמסכת", "ממסכת", "למסכת", "ובמסכת"):
+                    for q in range(nm[1]):
+                        out.append(toks[k + q])
+                    place = []
+                    if trail.startswith(")") and str(toks[k + nm[1]][0]).startswith("("):
+                        trail = trail[1:]
                 ref(place, lab, trail, list(toks[k][2:]))
                 k = j + 1
                 continue
@@ -5776,7 +5785,7 @@ def shas_counts(root):
     return one, two
 
 
-def split_glued(rosh, rif, comm, counts):
+def split_glued_words(rosh, rif, comm, counts):
     """Two words glued in the source, a space lost ("שלאהפילה" for "שלא הפילה"): a word
     found nowhere else in the whole Talmud (shas_counts), that splits into two words which
     come one after the other there again and again. -> words split."""
@@ -5908,7 +5917,7 @@ def load_masechet(root, m, found=None):
     comm = parse_comm(read(s["comm"])) if s["comm"] else []
     report = []
     report.append(f"{fix_typos(m, rosh, rif, comm)} טעויות דפוס בטקסט שתוקנו (data/typos.txt)")
-    report.append(f"{split_glued(rosh, rif, comm, shas_counts(root))} מילים דבוקות שהופרדו (שלאהפילה: שלא הפילה)")
+    report.append(f"{split_glued_words(rosh, rif, comm, shas_counts(root))} מילים דבוקות שהופרדו (שלאהפילה: שלא הפילה)")
     # (a passage of the Rif whose words are strewn with quotation marks in the middle,
     # "דמ"אן דאיפ"סיקא רג"ליה": marks of the source's, not abbreviations; left out)
     for p_ in rif:
