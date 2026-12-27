@@ -4186,7 +4186,9 @@ class Book:
                         alt, k_, lo_ = alt2, mid_, mid_ + 1
                     else:
                         hi_ = mid_ - 1
-            if alt is not None:
+            # (looking for a page whose last comment runs on: the commentary around the Rif
+            # as far as it goes, not the Rif widened under more commentary than the page has)
+            if alt is not None and not (getattr(self, "runon", False) and alt[3] > self.H + EPS):
                 cols, hc, text, th2, t02 = alt
                 r.update(text=text, th=th2, cols=cols, n=k_ - cptr, mode="short", total=th2, req=req, avail=avail,
                          hc=hc, t0=t02, T=max(0.0, t02 - self.vgap / 2))
@@ -4321,7 +4323,9 @@ class Book:
             # on the Rif of the page begins on the page
             starts = [e["c_start"] for e in self.comm]
             for x in range(r["b"] + 1, min(self.total, r["b"] + 60) + 1):
+                self.runon = True
                 q = self.compose(a, x, cptr)
+                self.runon = False
                 if q["fits"]:
                     continue
                 if q["mode"] != "long" or q["th"] > self.H + EPS or q["total"] > self.H + EPS:
