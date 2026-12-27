@@ -1200,6 +1200,46 @@ def close_form(a, b):
 EDGE_QUIET = None
 
 
+def dibbur_only_plain(comm):
+    """A stretch bold as Rashi's whose words are all his dibbur hamatchil -- the Gemara's
+    words, nothing of what he says on them -- the commentator saying them in his own words
+    ("ולמימר אדעתא דהכי לא גרשה" for Rashi's dibbur "אדעתא דהכי לא גרשתיך"): plain, as the
+    user decided ("שאני קונמות"). Its last word may be said a little differently.
+    -> words made plain."""
+    def has(w, ws, last):
+        return any(close_form(w, x) or w == x or (last and len(w) >= 3 and x[:3] == w[:3]) for x in ws)
+    n = 0
+    for e in comm:
+        ents = []
+        for q in e.get("rashi_loose") or []:
+            i_ = q.index(None)
+            ents.append((q[:i_], q[i_ + 1:]))
+        if not ents:
+            continue
+        toks, dl = e["tokens"], e.get("dh_len", 0)
+        k = dl
+        while k < len(toks):
+            if toks[k][1] != "rashi":
+                k += 1
+                continue
+            a = k
+            while k < len(toks) and toks[k][1] == "rashi":
+                k += 1
+            ws = [loose(str(t[0])) for t in toks[a:k]]
+            ws = [w for w in ws if w]
+            if len(ws) < 2:
+                continue
+            in_dh = any(len(d) >= 2 and all(has(w, d, i == len(ws) - 1) for i, w in enumerate(ws)) for d, _ in ents)
+            in_words = any(sum(1 for w in ws if has(w, wd, False)) * 2 >= len(ws) for _, wd in ents)
+            if in_dh and not in_words:
+                if os.environ.get("SHOW_DH_ONLY"):
+                    print("DH_ONLY", " ".join(str(t[0]) for t in toks[max(0, a - 4):k + 3]))
+                for t in toks[a:k]:
+                    t[1] = False
+                n += k - a
+    return n
+
+
 def _rabbi(x):
     """ר' as רבי (loose: ר, כר, דר ... as רב, כרב, דרב): the Rif's "כר' יהודה" is the
     commentary's "כרבי יהודה"."""
@@ -5693,6 +5733,8 @@ def fix_typos(m, rosh, rif, comm, path=TYPOS):
                 w = t[0]
                 if not isinstance(w, str):
                     continue
+                if os.environ.get("SHOW_PARENS") and ")" in w:
+                    print("PAREN", part, depth, " ".join(str(x[0]) for x in toks[max(0, toks.index(t) - 5):toks.index(t) + 3]))
                 out_ = []
                 for ch in w:
                     if ch == "(":
@@ -5705,6 +5747,8 @@ def fix_typos(m, rosh, rif, comm, path=TYPOS):
                     out_.append(ch)
                 if len(out_) != len(w):
                     t[0] = "".join(out_)
+            # (a bracket alone, taken out: nothing left of its word)
+            toks[:] = [t for t in toks if not (isinstance(t[0], str) and t[0] == "")]
     # (a misprint of more than one word: the words around it say where, "אין כאן. מקח")
     for part, table in fixes.items():
         for toks in seqs.get(part, []):
@@ -6442,6 +6486,7 @@ def prepare_masechet(root, m, fix=None):
             toks[k] = view["tokens"][i_]
         _again += sum(1 for i_, t in enumerate(view["tokens"]) if t[1] != before[i_])
     report.append(f"ב{comm_name} {_again} מילים נוספו בקצות לשון רש\"י ובין חלקיה")
+    report.append(f"ב{comm_name} {dibbur_only_plain(comm)} מילים של דיבור המתחיל של רש\"י בלבד (לשון הגמרא) בלי פירושו - רגילות")
     # ("עובד כוכבים" one word in the commentary too: never half of it Rashi's bold)
     _pairs = 0
     for e in comm:
