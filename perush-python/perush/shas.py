@@ -1272,7 +1272,9 @@ def dibbur_only_plain(comm):
                 continue
             in_dh = any(len(d) >= 2 and all(has(w, d, i == len(ws) - 1) for i, w in enumerate(ws)) for d, _ in ents)
             if os.environ.get("DEBUG_DHO") and os.environ["DEBUG_DHO"] in " ".join(str(t[0]) for t in toks[a:k]):
-                print("DHO", ws, [d for d, _ in ents][:30])
+                print("DHO", ws, "in_dh", [d for d, _ in ents if len(d) >= 2 and all(has(w, d, i == len(ws) - 1) for i, w in enumerate(ws))][:3],
+                      "in_words", [(d, wd) for d, wd in near_ents if any(all(has(w, [wd[q + i]], i == len(ws) - 1) for i, w in enumerate(ws))
+                                                                          for q in range(len(wd) - len(ws) + 1))][:3])
             # (and not his comment's words, one after the other: common words, "לא", "דהכי",
             # are in every comment of his)
             in_words = any(any(all(has(w, [wd[q + i]], i == len(ws) - 1) for i, w in enumerate(ws))
