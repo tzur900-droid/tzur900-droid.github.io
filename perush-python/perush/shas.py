@@ -4040,6 +4040,11 @@ class Book:
                     nat += sp + words[j].w
                     cur.append(words[j])
                     j += 1
+                # (a label, גמ' or מתני', never the last word of a line: it goes on to the
+                # next line with the words it opens)
+                if len(cur) > 1 and j < n and getattr(cur[-1], "role", None) == ROLES["clab"]:
+                    nat -= sp + cur.pop().w
+                    j -= 1
                 # a line before a long comment that begins a line of its own: not stretched
                 end = j >= n or getattr(words[j], "brk", False) or getattr(words[j], "line", None) == "center"
                 col.append(Line(cur, right, w, nat, self.lh_comm, self.st_comm, "justify", end, y))
@@ -6277,6 +6282,11 @@ def check_layout(book, rosh_pages, rif_pages):
             out.append({"kind": "hole", "page": off + n + 1, "detail": "חלל בתחתית העמוד"})
         if not pg["text"]:
             out.append({"kind": "comm_only", "page": off + n + 1, "detail": "עמוד של מפרש בלבד"})
+        # a label (גמ', מתני') never the last word of a line, cut off from the words it opens
+        for col in pg["cols"]:
+            for l in col:
+                if len(l.words) > 1 and getattr(l.words[-1], "role", None) == ROLES["clab"]:
+                    out.append({"kind": "label_end", "page": off + n + 1, "detail": "גמ'/מתני' בסוף שורה"})
         # no line of the Rif on a line of the commentary
         R, cw = book.W, book.wide
         boxes = [(R - l.right - l.width, R - l.right, l.y, l.y + l.h) for l in pg["text"]]
@@ -6475,6 +6485,8 @@ def prepare_masechet(root, m, fix=None):
         e.pop("rashi_seqs", None)
         e.pop("rashi_loose", None)
     issues += text_checks(rosh, rif, comm, m)
+    from .shas_check import general_checks
+    issues += general_checks(rosh, rif, comm, m)
     return rosh, rif, comm, comm_name, report, issues, al
 
 

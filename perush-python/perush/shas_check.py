@@ -475,3 +475,59 @@ def suspects(rosh, comm, m, rif=None, al=None, lone=4, alone=10, torn=3, scatter
         for p in s["paras"]:
             scan(p, f"{m} רא\"ש {s['perek']} סי' {s['num']}", True, srcs)
     return out
+
+
+def general_checks(rosh, rif, comm, m):
+    """Checks over the whole text for kinds of mistakes once found in one place (each a
+    rule: the mistake nowhere in the book). -> issues:
+    paren   -- a bracket left open or closed with none opened (לא החרים)רבינו);
+    stop    -- a full stop inside the Rif's own words, quoted by the commentary ("אין כאן.
+               מקח טעות" for the Rif's "אין כאן מקח טעות");
+    dh_cut  -- a dibbur hamatchil cut before the Rif's next word, which comes in Rashi's
+               letters ("שלום" | "אהלך");
+    edge    -- Rashi's bold stopped a word before the end of his words, the word there with
+               another letter before it ("דלא" for his "לא")."""
+    out = []
+    parts = {"rosh": [p for x in rosh for p in x["paras"]], "rif": [p["tokens"] for p in rif],
+             "comm": [e["tokens"] for e in comm]}
+    for part, lists in parts.items():
+        for toks in lists:
+            depth = 0
+            for k, t in enumerate(toks):
+                w = t[0] if isinstance(t[0], str) else ""
+                for ch in w:
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                if depth < 0:
+                    out.append({"kind": "paren", "where": f"{m} {part}",
+                                "text": " ".join(str(x[0]) for x in toks[max(0, k - 4):k + 4])})
+                    depth = 0
+            if depth > 0:
+                out.append({"kind": "paren", "where": f"{m} {part}",
+                            "text": " ".join(str(x[0]) for x in toks[-8:])})
+    rifw = {}
+    for j, p in enumerate(rif):
+        rifw[j] = [loose(str(t[0])) for t in p["tokens"]]
+    for e in comm:
+        toks, j = e["tokens"], e.get("para")
+        ref = [w for jj in (j - 1, j, j + 1) if jj in rifw for w in rifw[jj]] if j is not None else []
+        pairs = {(ref[q], ref[q + 1], ref[q + 2]) for q in range(len(ref) - 2)}
+        dl = e.get("dh_len", 0)
+        for k in range(dl, len(toks) - 2):
+            w = toks[k][0]
+            if not isinstance(w, str) or not w.endswith(".") or w.endswith("'.") or toks[k][1] in ("src", "gem"):
+                continue
+            # (the words before and after it, three in a row in the Rif: one quotation)
+            a_, b_, c_ = loose(toks[k - 1][0]) if k else "", loose(w), loose(str(toks[k + 1][0]))
+            if k and a_ and (a_, b_, c_) in pairs and k + 1 != dl:
+                out.append({"kind": "stop", "where": f"{m} comm",
+                            "text": " ".join(str(x[0]) for x in toks[max(0, k - 3):k + 4])})
+        if dl and dl < len(toks) and toks[dl][1] == "rashi" and isinstance(toks[dl - 1][0], str) \
+                and not toks[dl - 1][0].endswith((".", ":")):
+            a_, b_ = loose(toks[dl - 1][0]), loose(str(toks[dl][0]))
+            if any(ref[q] == a_ and ref[q + 1] == b_ for q in range(len(ref) - 1)):
+                out.append({"kind": "dh_cut", "where": f"{m} comm",
+                            "text": " ".join(str(x[0]) for x in toks[:dl + 3])})
+    return out
