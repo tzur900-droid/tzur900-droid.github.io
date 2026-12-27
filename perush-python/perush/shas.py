@@ -1200,6 +1200,12 @@ def close_form(a, b):
 EDGE_QUIET = None
 
 
+def _rabbi(x):
+    """ר' as רבי (loose: ר, כר, דר ... as רב, כרב, דרב): the Rif's "כר' יהודה" is the
+    commentary's "כרבי יהודה"."""
+    return x + "ב" if x in ("ר", "כר", "דר", "לר", "ור", "וכר", "ודר", "ולר") else x
+
+
 def _cf(a, b):
     """close_form, or the same word with another letter before it (דלא, לא): for the two
     words the bold already has at its edge, against the source's."""
@@ -3902,10 +3908,10 @@ class Book:
             at = found = None
             if k is not None:
                 if k not in loose_of:
-                    loose_of[k] = [loose(w.text) for w in units[k].words]
+                    loose_of[k] = [_rabbi(loose(w.text)) for w in units[k].words]
                 ws = loose_of[k]
                 dh = [loose(t[0]) for t in e["tokens"][:e.get("dh_len", 0)] if norm(t[0]) not in SKIP_DH]
-                dh = [x for x in dh if x][:3]
+                dh = [_rabbi(x) for x in dh if x][:3]
                 # (the dibbur's words in the passage, from where the comment before it is
                 # on: the comments go in the Rif's order, and the same words may come twice;
                 # a dibbur of one word too, of three letters or more)
