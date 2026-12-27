@@ -17,6 +17,7 @@ Each finding: {'kind', 'where', 'text', 'fixed'}; kinds:
   ran_lone  one word of the Ran bold alone as Rashi's; it loses it
 """
 import os
+import re
 
 from .shas import loose, lseq, norm, stem, said_whole, EXPLAINS
 
@@ -507,6 +508,15 @@ def general_checks(rosh, rif, comm, m):
             if depth > 0:
                 out.append({"kind": "paren", "fixed": False, "where": f"{m} {part}",
                             "text": " ".join(str(x[0]) for x in toks[-8:])})
+    # (after מסכת the masechet's name in the text, only the amud in brackets: "במסכת
+    # ערכין (טז:)", never "במסכת (ערכין טז:)")
+    for part, lists in parts.items():
+        for toks in lists:
+            for k in range(1, len(toks)):
+                if toks[k][1] == "src" and norm(str(toks[k - 1][0])) in ("מסכת", "במסכת", "דמסכת", "ממסכת", "למסכת", "ובמסכת") \
+                        and re.match(r"\([א-ת]+( [א-ת]+)? [א-ת]{1,4}[.:]\)", str(toks[k][0])):
+                    out.append({"kind": "masechet_ref", "fixed": False, "where": f"{m} {part}",
+                                "text": " ".join(str(x[0]) for x in toks[max(0, k - 3):k + 2])})
     rifw = {}
     for j, p in enumerate(rif):
         rifw[j] = [loose(str(t[0])) for t in p["tokens"]]

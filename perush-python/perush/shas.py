@@ -5710,6 +5710,19 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
                 continue
         out.append(toks[k])
         k += 1
+    # ("במסכת (ערכין טז:)": after מסכת the masechet's name in the text, only the amud in
+    # the brackets -- "במסכת ערכין (טז:)", as the user asked)
+    q = 1
+    while q < len(out):
+        t, p_ = out[q], out[q - 1]
+        if t[1] == "src" and p_[1] in (False, True, "rashi") and \
+                norm(str(p_[0])) in ("מסכת", "במסכת", "דמסכת", "ממסכת", "למסכת", "ובמסכת"):
+            m_ = re.match(r"\((.+) ([א-ת]{1,4}[.:])\)(.*)$", t[0])
+            if m_ and any(m_.group(1) == " ".join(ws) for ws, _ in names):
+                nw = [[w] + list(p_[1:2]) for w in m_.group(1).split()]
+                out[q:q + 1] = nw + [[f"({m_.group(2)}){m_.group(3)}"] + list(t[1:])]
+                q += len(nw)
+        q += 1
     return out
 
 
