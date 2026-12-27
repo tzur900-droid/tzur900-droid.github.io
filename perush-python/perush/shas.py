@@ -4286,6 +4286,26 @@ class Book:
             if self.hole(r2) < self.hole(r):
                 r = r2
                 r["loose"] = True
+        if not r["at_end"] and not r.get("forced") and self.hole(r) > 3 * self.lh_comm:
+            # still a hole (at the end of an opening, nothing may wait or come ahead): a
+            # line or more of the Rif more, and the comment too long for the page begins
+            # on it and runs on to the next one, as in the Gemara of Vilna -- every comment
+            # on the Rif of the page begins on the page
+            starts = [e["c_start"] for e in self.comm]
+            for x in range(r["b"] + 1, min(self.total, r["b"] + 60) + 1):
+                q = self.compose(a, x, cptr)
+                if q["fits"]:
+                    continue
+                if q["mode"] != "long" or q["th"] > self.H + EPS or q["total"] > self.H + EPS:
+                    break
+                n_ = cptr + q["n"]
+                due = [k for k, at in enumerate(self.c_at) if at is not None and a <= at < x]
+                if n_ <= cptr or any(starts[k] >= n_ for k in due) or self.hole(q) > 1.5 * self.lh_comm:
+                    continue
+                q["cnext"] = n_
+                q["runs_on"] = True
+                r = q
+                break
         return r
 
     def page_choices(self, a, cptr, min_text, opens=False):
