@@ -1243,6 +1243,18 @@ BOLD_DECISIONS = os.path.join(os.path.dirname(__file__), "..", "data", "bold_dec
 BOLD_REVIEW = os.path.join(os.path.dirname(__file__), "..", "data", "bold_review.txt")
 
 
+def decision_ctx(ctx):
+    """The words of a decision's context that are words of the text: references in brackets
+    "(נדה מו.)", "(דברים ה, כז)", daf marks "[נז:]" and the line head a reader may copy with it
+    ("(ע175) דף הרי"ף כז::") are not."""
+    ctx = re.sub(r'\((?:[^()]*\s)?[א-ת"\']{1,5}[.:\']\)|\([^()]{0,30},[^()]{0,20}\)', " ", ctx)
+    ctx = re.sub(r'\[[א-ת"\']{1,5}[.:]\]', " ", ctx)
+    ctx = re.sub(r'^(?:\(ע\d+\)\s*)?(?:דף הרי"ף\s+)?[א-ת"]{1,4}[.:]{1,2}:?\s+', "", ctx)
+    ctx = re.sub(r'^(?:\(רי"ף \S+\)\s*)?(?:פרק\s+(?:פרק\s+)?\S+\s+)?סימן\s+\S+?:\s*', "", ctx)
+    ctx = re.sub(r'\((?:שם|סי\' [א-ת"]{1,4}|פ"[א-ת]|פ[א-ת]"[א-ת])\):?', " ", ctx)
+    return [x for x in (norm(x) for x in ctx.split()) if re.search("[א-ת]", x)]
+
+
 def bold_decisions(m, comm, rosh=None, path=None):
     """The decisions made reading the bold place by place (data/bold_decisions.txt), after
     all the rules: masechet | comm/rosh | plain/bold | the words to change | words around them
@@ -1262,11 +1274,7 @@ def bold_decisions(m, comm, rosh=None, path=None):
             continue
         # references in brackets "(נדה מו.)" are not words of the text (src), nor the line head
         # "דף הרי"ף ז.:" a reader may copy with the context
-        ctx = re.sub(r'\((?:[^()]*\s)?[א-ת"\']{1,5}[.:\']\)|\([^()]{0,30},[^()]{0,20}\)', " ", ctx)
-        ctx = re.sub(r'\[[א-ת"\']{1,5}[.:]\]', " ", ctx)
-        ctx = re.sub(r'^(?:\(ע\d+\)\s*)?(?:דף הרי"ף\s+)?[א-ת"]{1,4}[.:]{1,2}:?\s+', "", ctx)
-        ww, cw = [norm(x) for x in words.split()], [norm(x) for x in ctx.split()]
-        cw = [x for x in cw if re.search("[א-ת]", x)]
+        ww, cw = decision_ctx(words), decision_ctx(ctx)
         found = False
         for toks in seqs[part]:
             idx = [k for k in range(len(toks)) if isinstance(toks[k][0], str) and toks[k][1] not in ("gem", "src")]
@@ -1282,6 +1290,55 @@ def bold_decisions(m, comm, rosh=None, path=None):
                                 if toks[k][1] != new:
                                     toks[k][1] = new
                                     n_ += 1
+                        found = True
+                        break
+                if found:
+                    break
+            if found:
+                break
+        if not found:
+            missing.append(line.strip())
+    return n_, missing
+
+
+TYPOS_REVIEW = os.path.join(os.path.dirname(__file__), "..", "data", "typos_review.txt")
+
+
+def typo_decisions(m, rosh, rif, comm, path=TYPOS_REVIEW):
+    """Misprints found reading line by line, each in its place (a word can be right elsewhere:
+    "שהוא" / "שהיא"): masechet | rosh/rif/comm | typo | as printed | as it should be | words
+    around it. Only those another text confirms (tools/merge_review.py). The words replaced keep
+    the bold of the first of them. -> (fixed, not found)."""
+    if not os.path.exists(path):
+        return 0, []
+    seqs = {"comm": [e["tokens"] for e in comm], "rif": [p["tokens"] for p in rif],
+            "rosh": [p for x in (rosh or []) for p in x["paras"]]}
+    n_, missing = 0, []
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#") or line.count("|") < 5:
+            continue
+        mm, part, _t, wrong, right, ctx = [x.strip() for x in line.split("|", 5)]
+        if mm != m or part not in seqs:
+            continue
+        ww = [norm(x) for x in wrong.split()]
+        cw = decision_ctx(ctx)
+        found = False
+        for toks in seqs[part]:
+            idx = [k for k in range(len(toks)) if isinstance(toks[k][0], str) and toks[k][1] not in ("gem", "src")]
+            tn = [norm(toks[k][0]) for k in idx]
+            for q in range(len(tn) - len(cw) + 1):
+                if tn[q:q + len(cw)] != cw:
+                    continue
+                for r in range(q, q + len(cw) - len(ww) + 1):
+                    if tn[r:r + len(ww)] == ww and idx[r + len(ww) - 1] - idx[r] == len(ww) - 1:
+                        a, b = idx[r], idx[r + len(ww) - 1] + 1
+                        # the mark after the last word stays ("שהוא." -> "שהיא.")
+                        tail = re.sub(r"^.*?([.:,;]*)$", r"\1", toks[b - 1][0])
+                        new = right.split()
+                        if tail and not new[-1].endswith(tail):
+                            new[-1] += tail
+                        toks[a:b] = [[w] + list(toks[a][1:]) for w in new]
+                        n_ += 1
                         found = True
                         break
                 if found:
@@ -6954,6 +7011,10 @@ def prepare_masechet(root, m, fix=None):
     _br, _brm = bold_decisions(m, comm, rosh, BOLD_REVIEW)
     _bd += _br
     _bdm += _brm
+    _tf, _tfm = typo_decisions(m, rosh, rif, comm)
+    report.append(f"{_tf} טעויות דפוס שתוקנו במקומן, אחרי השוואה לטקסט אחר (data/typos_review.txt)")
+    for _x in _tfm:
+        report.append(f"תיקון דפוס שלא נמצא מקומו: {_x}")
     report.append(f"{_bd} מילים שונו לפי החלטות ההדגשה שבקריאה (data/bold_decisions.txt)")
     for _x in _bdm:
         report.append(f"החלטת הדגשה שלא נמצא מקומה: {_x}")
