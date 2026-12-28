@@ -1352,27 +1352,21 @@ def stray_rashi_plain(comm, most=5, alone=15):
                 runs.append((a, k))
             else:
                 k += 1
-        if n < 40:
-            continue
+        ctx = e.get("rashi_ctx") or []
+        if not ctx:
+            continue                   # (the dibbur not found in Rashi: no context to judge by)
         for i, (a, b) in enumerate(runs):
             if b - a > most or b - a < 2:
-                continue
-            # (in the middle of the commentator's own sentence, past his dibbur: not a short
-            # comment of his own in Rashi's words, not the opening of a sentence or its end)
-            if a < 12 or str(toks[a - 1][0]).rstrip().endswith((".", ":")) or \
-                    str(toks[b - 1][0]).rstrip().endswith((".", ":")) or b >= n:
-                continue
-            # (alone: no other wording of Rashi's in all the commentator's comment -- he does
-            # not bring Rashi here at all)
-            if len(runs) > 1:
                 continue
             ws = [bare(toks[x][0]) for x in range(a, b)]
             where = [(dh, wd) for dh, wd in ents
                      if any(all(eq(w, wd[q + j]) for j, w in enumerate(ws)) for q in range(len(wd) - len(ws) + 1))]
             if not where:
                 continue
-            # (Rashi's comment there on the commentator's dibbur: in its context)
-            if any(any(eq(w, x) for w in d0 for x in dh + wd) for dh, wd in where):
+            # (Rashi has it in the context -- on the dibbur the commentator explains or the
+            # comments around it: his, as the user decided; a long quote is his anywhere)
+            if any(any(all(eq(w, S[q + j]) for j, w in enumerate(ws)) for q in range(len(S) - len(ws) + 1))
+                   for dh, wd in ctx for S in (dh + wd,)):
                 continue
             if os.environ.get("SHOW_STRAY"):
                 print("STRAY", " ".join(str(toks[x][0]) for x in range(max(0, a - 4), min(n, b + 4))), "| on:", " ".join(where[0][0]))
@@ -6310,6 +6304,20 @@ def load_masechet(root, m, found=None):
                 e["rashi_seqs"] = [[stem2(w) for w in x["dh"]] + [None] + [stem2(w) for w in x["words"]] for x in near]
                 e["rashi_loose"] = [list(x["dh"]) + [None] + list(x["words"]) for x in near]
                 e["rashi_all"] = all_rashi
+                # (the context: Rashi's comment on the dibbur the commentator explains -- its
+                # dibbur the entry's -- and the comments next to it in Rashi, the sugya around it)
+                ctx = set()
+                dhw_ = [stem2(w) for w in dh_words(e)]
+                if len(dhw_) >= 1:
+                    for x in near:
+                        xd = [stem2(w) for w in x["dh"]]
+                        if not xd:
+                            continue
+                        L = min(len(xd), len(dhw_), 3)
+                        if L >= 2 and (xd[:L] == dhw_[:L] or any(dhw_[o:o + L] == xd[:L] for o in range(len(dhw_) - L + 1))) \
+                                or (L == 1 and xd[0] == dhw_[0] and len(xd[0]) >= 3):
+                            ctx.update(range(x["id"] - 3, x["id"] + 4))
+                e["rashi_ctx"] = [(list(rashi[i]["dh"]), list(rashi[i]["words"])) for i in sorted(ctx) if 0 <= i < len(rashi)]
                 n += mark_rashi_through_refs(e, near, gem, weak)
             report.append(f"ב{s['comm_name']} הודגשו {n} מילים מרש\"י")
             # (a stretch with no saying of Rashi like it near the place, about the same daf
@@ -6846,6 +6854,7 @@ def prepare_masechet(root, m, fix=None):
         e.pop("rashi_seqs", None)
         e.pop("rashi_loose", None)
         e.pop("rashi_all", None)
+        e.pop("rashi_ctx", None)
     issues += text_checks(rosh, rif, comm, m)
     from .shas_check import general_checks
     issues += general_checks(rosh, rif, comm, m)
