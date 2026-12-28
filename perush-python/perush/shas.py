@@ -1353,12 +1353,17 @@ def stray_rashi_plain(comm, most=5, alone=15):
             else:
                 k += 1
         ctx = e.get("rashi_ctx") or []
-        if not ctx:
-            continue                   # (the dibbur not found in Rashi: no context to judge by)
+        if n < 40:
+            continue
         near_dw = [([w for w in q[:q.index(None)] if w], [w for w in q[q.index(None) + 1:] if w])
                    for q in e.get("rashi_loose") or []]
         for i, (a, b) in enumerate(runs):
             if b - a > most or b - a < 2:
+                continue
+            # (in the middle of the commentator's own sentence, past his dibbur; and alone:
+            # no other wording of Rashi's in all his comment -- he does not bring Rashi here)
+            if a < 12 or str(toks[a - 1][0]).rstrip().endswith((".", ":")) or \
+                    str(toks[b - 1][0]).rstrip().endswith((".", ":")) or b >= n or len(runs) > 1:
                 continue
             ws = [bare(toks[x][0]) for x in range(a, b)]
             where = [(dh, wd) for dh, wd in ents
