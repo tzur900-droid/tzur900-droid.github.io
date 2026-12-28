@@ -1370,6 +1370,9 @@ def stray_rashi_plain(comm, most=5, alone=15):
                      if any(all(eq(w, wd[q + j]) for j, w in enumerate(ws)) for q in range(len(wd) - len(ws) + 1))]
             if not where:
                 continue
+            # (Rashi's comment on the commentator's own dibbur has a word of it: in context)
+            if any(any(eq(w, x) for w in d0 for x in dh + wd) for dh, wd in where):
+                continue
             # (a whole dibbur of Rashi's near the place, word for word: the commentator
             # building on Rashi, short as it is, as the user said)
             # -- only a direction: with the words around it in the commentator's comment, two of
