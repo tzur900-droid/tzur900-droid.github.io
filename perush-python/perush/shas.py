@@ -1313,6 +1313,67 @@ def bracket_rashi(comm):
     return n_
 
 
+def stray_rashi_plain(comm, most=5, alone=15):
+    """A short stretch of Rashi's wording standing alone in the commentator's own discussion,
+    that Rashi writes only on another dibbur, one the commentator is not explaining here --
+    "ולמימר אדעתא דהכי לא גרשה" in the Nimukei Yosef on "לא מפקה מג' כתובתה", words Rashi
+    writes on "מתקיף לה רב פפא": out of its context, plain (as the user decided). In place.
+    -> words made plain."""
+    n_ = 0
+
+    def bare(w):
+        return loose(str(w).strip("[]().,:;"))
+
+    def eq(a, b):
+        return bool(a) and bool(b) and (same_word(a, b) or close_form(a, b))
+    for e in comm:
+        ents = []
+        for q in e.get("rashi_loose") or []:
+            i_ = q.index(None)
+            ents.append(([w for w in q[:i_] if w], [w for w in q[i_ + 1:] if w]))
+        if not ents:
+            continue
+        toks = e["tokens"]
+        n = len(toks)
+        # the commentator's dibbur: its words to the first full stop
+        d0 = []
+        for t in toks[:10]:
+            if isinstance(t[0], str):
+                d0.append(bare(t[0]))
+                if str(t[0]).rstrip().endswith((".", ":")):
+                    break
+        d0 = [w for w in d0 if w and len(w) >= 3]
+        runs, k = [], e.get("dh_len", 0)
+        while k < n:
+            if toks[k][1] == "rashi":
+                a = k
+                while k < n and toks[k][1] == "rashi":
+                    k += 1
+                runs.append((a, k))
+            else:
+                k += 1
+        for i, (a, b) in enumerate(runs):
+            if b - a > most or b - a < 2:
+                continue
+            # (alone: no other wording of Rashi's near it)
+            if (i > 0 and a - runs[i - 1][1] < alone) or (i + 1 < len(runs) and runs[i + 1][0] - b < alone):
+                continue
+            ws = [bare(toks[x][0]) for x in range(a, b)]
+            where = [(dh, wd) for dh, wd in ents
+                     if any(all(eq(w, wd[q + j]) for j, w in enumerate(ws)) for q in range(len(wd) - len(ws) + 1))]
+            if not where:
+                continue
+            # (Rashi's comment there on the commentator's dibbur: in its context)
+            if any(any(eq(w, x) for w in d0 for x in dh + wd) for dh, wd in where):
+                continue
+            if os.environ.get("SHOW_STRAY"):
+                print("STRAY", " ".join(str(toks[x][0]) for x in range(max(0, a - 4), min(n, b + 4))), "| on:", " ".join(where[0][0]))
+            for x in range(a, b):
+                toks[x][1] = False
+                n_ += 1
+    return n_
+
+
 def dibbur_only_plain(comm):
     """A stretch bold as Rashi's whose words are all his dibbur hamatchil -- the Gemara's
     words, nothing of what he says on them -- the commentator saying them in his own words
@@ -6731,6 +6792,7 @@ def prepare_masechet(root, m, fix=None):
         _again += sum(1 for i_, t in enumerate(view["tokens"]) if t[1] != before[i_])
     report.append(f"ב{comm_name} {_again} מילים נוספו בקצות לשון רש\"י ובין חלקיה")
     report.append(f"ב{comm_name} {bracket_rashi(comm)} מילים בסוגריים מרובעים בקצה לשון רש\"י שרש\"י כותב שם - מודגשות")
+    report.append(f"ב{comm_name} {stray_rashi_plain(comm)} מילים של לשון רש\"י מדיבור אחר, לבד בדברי המפרש - רגילות")
     report.append(f"ב{comm_name} {name_only_plain(comm)} מילים שהן רק שם של חכם (כר' יוחנן בן ברוקה) - רגילות")
     report.append(f"ב{comm_name} {dibbur_only_plain(comm)} מילים של דיבור המתחיל של רש\"י בלבד (לשון הגמרא) בלי פירושו - רגילות")
     # ("עובד כוכבים" one word in the commentary too: never half of it Rashi's bold)
