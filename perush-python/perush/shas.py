@@ -1237,6 +1237,82 @@ def name_only_plain(comm):
     return n
 
 
+def bracket_rashi(comm):
+    """Words in square brackets just before or after Rashi's bold that Rashi has right there
+    -- the editor's words of the dibbur he explains, "[עבדי מלוג] מה שאשה מכנסת לבעלה" for
+    Rashi's "הכניסה לו עבדי מלוג - מה שהאשה מכנסת לבעלה" -- bold with it (as the user
+    found: the bold stopped at the bracket). In place. -> words made bold."""
+    n_ = 0
+
+    def bare(w):
+        return loose(str(w).strip("[].,:;"))
+
+    def eq(a, b):
+        return bool(a) and bool(b) and (same_word(a, b) or close_form(a, b))
+    for e in comm:
+        ents = []
+        for q in e.get("rashi_loose") or []:
+            i_ = q.index(None)
+            ents.append([w for w in q[:i_] + q[i_ + 1:] if w])
+        if not ents:
+            continue
+        toks = e["tokens"]
+        n = len(toks)
+        k = e.get("dh_len", 0)
+        while k < n:
+            if toks[k][1] != "rashi":
+                k += 1
+                continue
+            a = k
+            while k < n and toks[k][1] == "rashi":
+                k += 1
+            b = k
+            if b - a < 2:
+                continue
+            # the bracket group before it, and after it
+            groups = []
+            if a - 1 >= 0 and str(toks[a - 1][0]).rstrip(".,:;").endswith("]"):
+                j = a - 1
+                while j >= 0 and j > a - 8 and not str(toks[j][0]).startswith("["):
+                    j -= 1
+                if j >= 0 and str(toks[j][0]).startswith("["):
+                    groups.append(("before", j, a))
+            if b < n and str(toks[b][0]).startswith("["):
+                j = b
+                while j < n and j < b + 7 and not str(toks[j][0]).rstrip(".,:;").endswith("]"):
+                    j += 1
+                if j < n and str(toks[j][0]).rstrip(".,:;").endswith("]"):
+                    groups.append(("after", b, j + 1))
+            for side, g0, g1 in groups:
+                if any(toks[x][1] is not False or not isinstance(toks[x][0], str) for x in range(g0, g1)):
+                    continue
+                ws = [bare(toks[x][0]) for x in range(g0, g1)]
+                run = [bare(toks[x][0]) for x in range(a, b)]
+                hit = False
+                for S in ents:
+                    for p in range(len(S)):
+                        if side == "before":
+                            if p + 2 <= len(S) and eq(run[0], S[p]) and eq(run[1], S[p + 1]) and p >= len(ws) and \
+                                    all(eq(w, S[p - len(ws) + i]) for i, w in enumerate(ws)):
+                                hit = True
+                        else:
+                            L = len(run)
+                            if p + L + len(ws) <= len(S) and eq(run[-1], S[p + L - 1]) and eq(run[-2], S[p + L - 2]) and \
+                                    all(eq(w, S[p + L + i]) for i, w in enumerate(ws)):
+                                hit = True
+                        if hit:
+                            break
+                    if hit:
+                        break
+                if hit:
+                    for x in range(g0, g1):
+                        toks[x][1] = "rashi"
+                        n_ += 1
+                    if os.environ.get("SHOW_BRACKET"):
+                        print("BRACKET", " ".join(str(toks[x][0]) for x in range(max(0, g0 - 2), min(n, g1 + 4))))
+    return n_
+
+
 def dibbur_only_plain(comm):
     """A stretch bold as Rashi's whose words are all his dibbur hamatchil -- the Gemara's
     words, nothing of what he says on them -- the commentator saying them in his own words
@@ -6654,6 +6730,7 @@ def prepare_masechet(root, m, fix=None):
             toks[k] = view["tokens"][i_]
         _again += sum(1 for i_, t in enumerate(view["tokens"]) if t[1] != before[i_])
     report.append(f"ב{comm_name} {_again} מילים נוספו בקצות לשון רש\"י ובין חלקיה")
+    report.append(f"ב{comm_name} {bracket_rashi(comm)} מילים בסוגריים מרובעים בקצה לשון רש\"י שרש\"י כותב שם - מודגשות")
     report.append(f"ב{comm_name} {name_only_plain(comm)} מילים שהן רק שם של חכם (כר' יוחנן בן ברוקה) - רגילות")
     report.append(f"ב{comm_name} {dibbur_only_plain(comm)} מילים של דיבור המתחיל של רש\"י בלבד (לשון הגמרא) בלי פירושו - רגילות")
     # ("עובד כוכבים" one word in the commentary too: never half of it Rashi's bold)
