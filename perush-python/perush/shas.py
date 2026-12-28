@@ -3782,7 +3782,9 @@ class Book:
         # (and narrowed to 88% of its width, less spread, as the user chose)
         rashi = Style("Mekorot Rashi Narrow", st.size * 0.9) if os.environ.get("RASHI_SCRIPT", "1") == "1" \
             else Style("Frank Ruhl Libre Medium", st.size)
-        clab = Style(RIF_FONT, st.size * 1.6, True)
+        # (מתני' and גמ' opening a dibbur of the commentary: as large as the dibbur, not as the
+        # Rif's -- large, it stood out for no reason, as the user found)
+        clab = Style(RIF_FONT, st.size * 1.25, True)
         out = []
         for t in toks:
             w, bold = t[0], t[1]
