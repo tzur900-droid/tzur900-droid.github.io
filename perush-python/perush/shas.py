@@ -1355,7 +1355,8 @@ def stray_rashi_plain(comm, most=5, alone=15):
         ctx = e.get("rashi_ctx") or []
         if not ctx:
             continue                   # (the dibbur not found in Rashi: no context to judge by)
-        near_dh = [[w for w in q[:q.index(None)] if w] for q in e.get("rashi_loose") or []]
+        near_dw = [([w for w in q[:q.index(None)] if w], [w for w in q[q.index(None) + 1:] if w])
+                   for q in e.get("rashi_loose") or []]
         for i, (a, b) in enumerate(runs):
             if b - a > most or b - a < 2:
                 continue
@@ -1366,7 +1367,14 @@ def stray_rashi_plain(comm, most=5, alone=15):
                 continue
             # (a whole dibbur of Rashi's near the place, word for word: the commentator
             # building on Rashi, short as it is, as the user said)
-            if any(len(d) == len(ws) and all(same_word(w, x) for w, x in zip(ws, d)) for d in near_dh):
+            # -- only a direction: with the words around it in the commentator's comment, two of
+            # them at least, words of Rashi's comment on that dibbur (as the user said: not on
+            # its own, or it would be unrelated)
+            around = {bare(toks[x][0]) for x in list(range(max(0, a - 12), a)) + list(range(b, min(n, b + 12)))
+                      if isinstance(toks[x][0], str)}
+            around = {w for w in around if w and len(w) >= 4}
+            if any(len(d) == len(ws) and all(same_word(w, x) for w, x in zip(ws, d)) and
+                   sum(1 for w in around if any(eq(w, y) for y in wd)) >= 2 for d, wd in near_dw):
                 continue
             # (Rashi has it in the context -- on the dibbur the commentator explains or the
             # comments around it: his, as the user decided; a long quote is his anywhere)
