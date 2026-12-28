@@ -1355,6 +1355,7 @@ def stray_rashi_plain(comm, most=5, alone=15):
         ctx = e.get("rashi_ctx") or []
         if not ctx:
             continue                   # (the dibbur not found in Rashi: no context to judge by)
+        near_dh = [[w for w in q[:q.index(None)] if w] for q in e.get("rashi_loose") or []]
         for i, (a, b) in enumerate(runs):
             if b - a > most or b - a < 2:
                 continue
@@ -1362,6 +1363,10 @@ def stray_rashi_plain(comm, most=5, alone=15):
             where = [(dh, wd) for dh, wd in ents
                      if any(all(eq(w, wd[q + j]) for j, w in enumerate(ws)) for q in range(len(wd) - len(ws) + 1))]
             if not where:
+                continue
+            # (a whole dibbur of Rashi's near the place, word for word: the commentator
+            # building on Rashi, short as it is, as the user said)
+            if any(len(d) == len(ws) and all(same_word(w, x) for w, x in zip(ws, d)) for d in near_dh):
                 continue
             # (Rashi has it in the context -- on the dibbur the commentator explains or the
             # comments around it: his, as the user decided; a long quote is his anywhere)
