@@ -1238,6 +1238,9 @@ def name_only_plain(comm):
 
 
 BOLD_DECISIONS = os.path.join(os.path.dirname(__file__), "..", "data", "bold_decisions.txt")
+# the decisions of reading every commentary and Rosh line against Rashi / the Rif (merged from
+# data/review/ by tools/merge_review.py, without the ones a permanent check contradicts)
+BOLD_REVIEW = os.path.join(os.path.dirname(__file__), "..", "data", "bold_review.txt")
 
 
 def bold_decisions(m, comm, rosh=None, path=None):
@@ -1257,7 +1260,13 @@ def bold_decisions(m, comm, rosh=None, path=None):
         mm, part, what, words, ctx = [x.strip() for x in line.split("|", 4)]
         if mm != m or part not in seqs:
             continue
+        # references in brackets "(נדה מו.)" are not words of the text (src), nor the line head
+        # "דף הרי"ף ז.:" a reader may copy with the context
+        ctx = re.sub(r'\((?:[^()]*\s)?[א-ת"\']{1,5}[.:\']\)|\([^()]{0,30},[^()]{0,20}\)', " ", ctx)
+        ctx = re.sub(r'\[[א-ת"\']{1,5}[.:]\]', " ", ctx)
+        ctx = re.sub(r'^(?:\(ע\d+\)\s*)?(?:דף הרי"ף\s+)?[א-ת"]{1,4}[.:]{1,2}:?\s+', "", ctx)
         ww, cw = [norm(x) for x in words.split()], [norm(x) for x in ctx.split()]
+        cw = [x for x in cw if re.search("[א-ת]", x)]
         found = False
         for toks in seqs[part]:
             idx = [k for k in range(len(toks)) if isinstance(toks[k][0], str) and toks[k][1] not in ("gem", "src")]
@@ -6942,6 +6951,9 @@ def prepare_masechet(root, m, fix=None):
     report.append(f"ב{comm_name} {dibbur_only_plain(comm)} מילים של דיבור המתחיל של רש\"י בלבד (לשון הגמרא) בלי פירושו - רגילות")
     report.append(f"ב{comm_name} {dibbur_then_comment(comm)} מילים של דיבור של רש\"י שהמפרש מביא עם פירושו אחריו - מודגשות")
     _bd, _bdm = bold_decisions(m, comm, rosh)
+    _br, _brm = bold_decisions(m, comm, rosh, BOLD_REVIEW)
+    _bd += _br
+    _bdm += _brm
     report.append(f"{_bd} מילים שונו לפי החלטות ההדגשה שבקריאה (data/bold_decisions.txt)")
     for _x in _bdm:
         report.append(f"החלטת הדגשה שלא נמצא מקומה: {_x}")
