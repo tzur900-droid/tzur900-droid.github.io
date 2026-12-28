@@ -1362,16 +1362,14 @@ def stray_rashi_plain(comm, most=5, alone=15):
             if a < 12 or str(toks[a - 1][0]).rstrip().endswith((".", ":")) or \
                     str(toks[b - 1][0]).rstrip().endswith((".", ":")) or b >= n:
                 continue
-            # (alone: no other wording of Rashi's near it)
-            if (i > 0 and a - runs[i - 1][1] < alone) or (i + 1 < len(runs) and runs[i + 1][0] - b < alone):
+            # (alone: no other wording of Rashi's in all the commentator's comment -- he does
+            # not bring Rashi here at all)
+            if len(runs) > 1:
                 continue
             ws = [bare(toks[x][0]) for x in range(a, b)]
             where = [(dh, wd) for dh, wd in ents
                      if any(all(eq(w, wd[q + j]) for j, w in enumerate(ws)) for q in range(len(wd) - len(ws) + 1))]
             if not where:
-                continue
-            # (words of a dibbur of Rashi's -- the Gemara's words -- are the Gemara's: another rule)
-            if any(any(all(eq(w, dh[q + j]) for j, w in enumerate(ws)) for q in range(len(dh) - len(ws) + 1)) for dh, _ in ents):
                 continue
             # (Rashi's comment there on the commentator's dibbur: in its context)
             if any(any(eq(w, x) for w in d0 for x in dh + wd) for dh, wd in where):
