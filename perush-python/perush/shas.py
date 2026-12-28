@@ -1237,6 +1237,53 @@ def name_only_plain(comm):
     return n
 
 
+BOLD_DECISIONS = os.path.join(os.path.dirname(__file__), "..", "data", "bold_decisions.txt")
+
+
+def bold_decisions(m, comm, rosh=None, path=None):
+    """The decisions made reading the bold place by place (data/bold_decisions.txt), after
+    all the rules: masechet | comm/rosh | plain/bold | the words to change | words around them
+    that find the place (the words themselves among them). bold: in the commentary Rashi's
+    wording, in the Rosh the Rif's. In place. -> (words changed, decisions not found)."""
+    path = path or BOLD_DECISIONS
+    if not os.path.exists(path):
+        return 0, []
+    seqs = {"comm": [e["tokens"] for e in comm],
+            "rosh": [p for x in (rosh or []) for p in x["paras"]]}
+    n_, missing = 0, []
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#") or line.count("|") < 4:
+            continue
+        mm, part, what, words, ctx = [x.strip() for x in line.split("|", 4)]
+        if mm != m or part not in seqs:
+            continue
+        ww, cw = [norm(x) for x in words.split()], [norm(x) for x in ctx.split()]
+        found = False
+        for toks in seqs[part]:
+            idx = [k for k in range(len(toks)) if isinstance(toks[k][0], str) and toks[k][1] not in ("gem", "src")]
+            tn = [norm(toks[k][0]) for k in idx]
+            for q in range(len(tn) - len(cw) + 1):
+                if tn[q:q + len(cw)] != cw:
+                    continue
+                for r in range(q, q + len(cw) - len(ww) + 1):
+                    if tn[r:r + len(ww)] == ww:
+                        for k in idx[r:r + len(ww)]:
+                            if toks[k][1] in (False, True, "rashi"):
+                                new = False if what == "plain" else ("rashi" if part == "comm" else True)
+                                if toks[k][1] != new:
+                                    toks[k][1] = new
+                                    n_ += 1
+                        found = True
+                        break
+                if found:
+                    break
+            if found:
+                break
+        if not found:
+            missing.append(line.strip())
+    return n_, missing
+
+
 def bracket_rashi(comm):
     """Words in square brackets just before or after Rashi's bold that Rashi has right there
     -- the editor's words of the dibbur he explains, "[עבדי מלוג] מה שאשה מכנסת לבעלה" for
@@ -6894,6 +6941,10 @@ def prepare_masechet(root, m, fix=None):
     report.append(f"ב{comm_name} {name_only_plain(comm)} מילים שהן רק שם של חכם (כר' יוחנן בן ברוקה) - רגילות")
     report.append(f"ב{comm_name} {dibbur_only_plain(comm)} מילים של דיבור המתחיל של רש\"י בלבד (לשון הגמרא) בלי פירושו - רגילות")
     report.append(f"ב{comm_name} {dibbur_then_comment(comm)} מילים של דיבור של רש\"י שהמפרש מביא עם פירושו אחריו - מודגשות")
+    _bd, _bdm = bold_decisions(m, comm, rosh)
+    report.append(f"{_bd} מילים שונו לפי החלטות ההדגשה שבקריאה (data/bold_decisions.txt)")
+    for _x in _bdm:
+        report.append(f"החלטת הדגשה שלא נמצא מקומה: {_x}")
     # ("עובד כוכבים" one word in the commentary too: never half of it Rashi's bold)
     _pairs = 0
     for e in comm:
