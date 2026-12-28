@@ -1313,6 +1313,65 @@ def bracket_rashi(comm):
     return n_
 
 
+def dibbur_then_comment(comm, look=30):
+    """Words of a dibbur of Rashi's (three at least) that the commentator brings, with Rashi's
+    comment on that dibbur right after them -- in his next dibbur too: "היא אומרת כליי אני
+    נוטלת בשווייהן וכו': דמים אני נותן. כמו שקבלתים עלי בשומא" for Rashi's "היא אומרת כלי
+    אני נוטלת והוא אומר דמים אני נותן - כמו שקבלתי עלי בשומא": built on Rashi, bold (as the
+    user said: a dibbur with its comment is plainly Rashi's). In place. -> words made bold."""
+    n_ = 0
+
+    def bare(w):
+        return loose(str(w).strip("[]().,:;"))
+
+    def eq(a, b):
+        return bool(a) and bool(b) and (same_word(a, b) or close_form(a, b))
+    for i, e in enumerate(comm):
+        ents = []
+        for q in e.get("rashi_loose") or []:
+            i_ = q.index(None)
+            ents.append(([w for w in q[:i_] if w], [w for w in q[i_ + 1:] if w]))
+        if not ents:
+            continue
+        toks = e["tokens"]
+        # (this entry and the next: the commentator splits Rashi's dibbur over two of his)
+        nxt = comm[i + 1]["tokens"] if i + 1 < len(comm) else []
+        flat = [(0, k) for k in range(len(toks))] + [(1, k) for k in range(len(nxt))]
+        words = [bare((toks if s_ == 0 else nxt)[k][0]) if isinstance((toks if s_ == 0 else nxt)[k][0], str) else ""
+                 for s_, k in flat]
+        for dh, wd in ents:
+            if len(dh) < 3 or len(wd) < 3:
+                continue
+            for p in range(len(e["tokens"])):
+                if toks[p][1] is not False:
+                    continue
+                # (three words or more of the dibbur, from its start or within it)
+                for o in range(len(dh) - 2):
+                    L = 0
+                    while p + L < len(toks) and o + L < len(dh) and eq(words[p + L], dh[o + L]) and toks[p + L][1] is False:
+                        L += 1
+                    if L >= 3:
+                        break
+                else:
+                    continue
+                # (Rashi's comment, three words in a row, within look words after)
+                end = p + L
+                seen = False
+                for q in range(end, min(len(flat) - 2, end + look)):
+                    if all(eq(words[q + j], wd[j]) for j in range(3)):
+                        seen = True
+                        break
+                if not seen:
+                    continue
+                for x in range(p, p + L):
+                    toks[x][1] = "rashi"
+                    n_ += 1
+                if os.environ.get("SHOW_DHC"):
+                    print("DHC", " ".join(str(toks[x][0]) for x in range(max(0, p - 3), min(len(toks), p + L + 4))))
+                break
+    return n_
+
+
 def stray_rashi_plain(comm, most=5, alone=15):
     """A short stretch of Rashi's wording standing alone in the commentator's own discussion,
     that Rashi writes only on another dibbur, one the commentator is not explaining here --
@@ -6834,6 +6893,7 @@ def prepare_masechet(root, m, fix=None):
     report.append(f"ב{comm_name} {stray_rashi_plain(comm)} מילים של לשון רש\"י מדיבור אחר, לבד בדברי המפרש - רגילות")
     report.append(f"ב{comm_name} {name_only_plain(comm)} מילים שהן רק שם של חכם (כר' יוחנן בן ברוקה) - רגילות")
     report.append(f"ב{comm_name} {dibbur_only_plain(comm)} מילים של דיבור המתחיל של רש\"י בלבד (לשון הגמרא) בלי פירושו - רגילות")
+    report.append(f"ב{comm_name} {dibbur_then_comment(comm)} מילים של דיבור של רש\"י שהמפרש מביא עם פירושו אחריו - מודגשות")
     # ("עובד כוכבים" one word in the commentary too: never half of it Rashi's bold)
     _pairs = 0
     for e in comm:
