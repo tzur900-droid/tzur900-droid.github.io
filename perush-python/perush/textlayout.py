@@ -137,6 +137,10 @@ def break_lines(words, base, lh, width_at, y0=0.0, align="justify", tight=1.0):
                 cur.append(words[j])
                 j += 1
             h = max(lh, max(x.style.size for x in cur) * 1.3)
+            # (a large word opening the next line -- the perek's first word under its הדרן --
+            # rises above its line: room for it, not to touch the heading)
+            if j < n and words[j].style.size > base.size * 1.2:
+                h += (words[j].style.size - base.size) * 0.9
             lines.append(Line(cur, right, w, nat, h, base, "center", True, y))
             if lines[-2:-1]:
                 lines[-2].last = True
