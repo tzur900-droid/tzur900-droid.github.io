@@ -1313,7 +1313,7 @@ def bold_decisions(m, comm, rosh=None, path=None):
 TYPOS_REVIEW = os.path.join(os.path.dirname(__file__), "..", "data", "typos_review.txt")
 
 
-def typo_decisions(m, rosh, rif, comm, path=TYPOS_REVIEW):
+def typo_decisions(m, rosh, rif, comm, path=TYPOS_REVIEW, lines=None):
     """Misprints found reading line by line, each in its place (a word can be right elsewhere:
     "שהוא" / "שהיא"): masechet | rosh/rif/comm | typo | as printed | as it should be | words
     around it. Only those another text confirms (tools/merge_review.py). The words replaced keep
@@ -1322,8 +1322,8 @@ def typo_decisions(m, rosh, rif, comm, path=TYPOS_REVIEW):
         return 0, []
     seqs = {"comm": [e["tokens"] for e in comm], "rif": [p["tokens"] for p in rif],
             "rosh": [p for x in (rosh or []) for p in x["paras"]]}
-    n_, missing = 0, []
-    for line in open(path, encoding="utf-8"):
+    n_, missing, done, again = 0, [], [], ([] if lines is None else None)
+    for line in (lines or open(path, encoding="utf-8")):
         if line.startswith("#") or line.count("|") < 5:
             continue
         mm, part, _t, wrong, right, ctx = [x.strip() for x in line.split("|", 5)]
@@ -1354,7 +1354,37 @@ def typo_decisions(m, rosh, rif, comm, path=TYPOS_REVIEW):
                     break
             if found:
                 break
-        if not found:
+        if found:
+            done.append((mm, part, ww, [norm(x) for x in right.split()]))
+        elif again is None:
+            missing.append(line.strip())
+        else:
+            again.append(line)
+    if again:
+        # (the words around it were corrected by a fix before it: once more, with the words
+        # around it as they stand now; found so, or already corrected -- not missing)
+        for line in again:
+            mm, part, _t, wrong, right, ctx = [x.strip() for x in line.split("|", 5)]
+            ww, cw, cr = [norm(x) for x in wrong.split()], decision_ctx(ctx), None
+            me, new_ = ww, [norm(x) for x in right.split()]
+            def put(seq, a, b):
+                for q in range(len(seq) - len(a) + 1):
+                    if a and seq[q:q + len(a)] == a:
+                        return seq[:q] + [x for x in b if x] + seq[q + len(a):]
+                return seq
+            for dm, dp, a, b in done:
+                if dm == mm and dp == part and a != me:
+                    cw = put(cw, a, b)
+            cr = [x for x in put(cw, me, new_) if x]
+            texts = [[x for x in (norm(t[0]) for t in toks if isinstance(t[0], str) and t[1] not in ("gem", "src")) if x]
+                     for toks in seqs[part]]
+            if any(tn[q:q + len(cr)] == cr for tn in texts for q in range(len(tn) - len(cr) + 1)):
+                continue                # already as it should be
+            if cw != decision_ctx(ctx):
+                k, miss = typo_decisions(m, rosh, rif, comm, lines=[" | ".join([mm, part, _t, wrong, right, " ".join(cw)])])
+                n_ += k
+                if not miss:
+                    continue
             missing.append(line.strip())
     return n_, missing
 
