@@ -178,8 +178,32 @@ def name_items(ms, size=17, rosh=1.0):
     return items
 
 
+FRONT = os.path.join(os.path.dirname(__file__), "..", "data", "front", "סימני המהדיר.pdf")
+
+
+def front_pages():
+    """The pages put before the title page of every file (the editor's signs), with a blank
+    page behind each, so that the book's first page stays a left-hand one."""
+    return 2 if os.path.exists(FRONT) else 0
+
+
+def add_front(path, page=B5):
+    """The editor's signs (and a blank page) before the first page of the file at path."""
+    if not front_pages():
+        return
+    from pypdf import PdfReader, PdfWriter
+    w = PdfWriter()
+    w.append(PdfReader(FRONT))
+    w.add_blank_page(page[0] * PT_PER_MM, page[1] * PT_PER_MM)
+    w.append(PdfReader(path))
+    with open(path + ".tmp", "wb") as f:
+        w.write(f)
+    os.replace(path + ".tmp", path)
+
+
 def assemble(ms, books, page=B5, margin=SIZES["margin"]):
-    """The pages of a file, with the numbers at their feet."""
+    """The pages of a file, with the numbers at their feet (counting the front pages
+    put before them)."""
     pw, ph = page[0] * PT_PER_MM, page[1] * PT_PER_MM
     out = []
     for m in ms:
@@ -204,7 +228,7 @@ def assemble(ms, books, page=B5, margin=SIZES["margin"]):
         if p.frames or getattr(p, "numbered", False):
             if not hasattr(p, "marks"):
                 p.marks = []
-            p.marks.append((pw / 2, ph - margin * PT_PER_MM / 2, str(n + 1), st))
+            p.marks.append((pw / 2, ph - margin * PT_PER_MM / 2, str(n + 1 + front_pages()), st))
     return out
 
 
@@ -311,10 +335,11 @@ def build_shas(root, out_dir, fonts, jobs=4, only=None, log=print):
         name = file_name(ms)
         pages = assemble(ms, books)
         export_pdf(pages, os.path.join(out_dir, name + ".pdf"), name)
-        export_pdf([cover_page(ms, len(pages), vol)], os.path.join(out_dir, "כריכה - " + name + ".pdf"),
+        add_front(os.path.join(out_dir, name + ".pdf"))
+        export_pdf([cover_page(ms, len(pages) + front_pages(), vol)], os.path.join(out_dir, "כריכה - " + name + ".pdf"),
                    "כריכה - " + name)
-        files.append((name, ms, len(pages)))
-        log(f"{name}: {len(pages)} עמודים")
+        files.append((name, ms, len(pages) + front_pages()))
+        log(f"{name}: {len(pages) + front_pages()} עמודים")
     rep = report(books, files)
     with open(os.path.join(out_dir, "report.json"), "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
