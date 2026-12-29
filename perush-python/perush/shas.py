@@ -6490,6 +6490,30 @@ def square_refs(seqs):
     return n
 
 
+def twice_marked(seqs):
+    """The amud marked by both files, in round brackets and in square ones, side by side or a
+    few words apart ("תרחם (יב:) [יב:]", "(מד:) ומטה שיש [מד:] עליה", "(ביצה קלט:) [קלט:]"):
+    the square one alone. A place in another masechet stays, unless it stands next to the
+    mark. In place. -> how many."""
+    n = 0
+    for toks in seqs:
+        k = 0
+        while k < len(toks):
+            m = re.fullmatch(r"\((?:(.+) )?([א-ת]{1,4}[.:])\)([.,:;]*)", str(toks[k][0])) if toks[k][1] == "src" else None
+            if m:
+                at = next((q for q in range(max(0, k - 4), min(len(toks), k + 5))
+                           if toks[q][1] == "gem" and str(toks[q][0]).strip("[].,: ") == m.group(2)[:-1]
+                           and m.group(2) in str(toks[q][0])), None)
+                if at is not None and (abs(at - k) == 1 or m.group(1) in (None, "לקמן", "לעיל")):
+                    if m.group(3) and k:
+                        toks[k - 1][0] = str(toks[k - 1][0]) + m.group(3)
+                    del toks[k]
+                    n += 1
+                    continue
+            k += 1
+    return n
+
+
 def daf_of(name, word):
     """Whether the word can be a daf of the masechet: the letters in the order of a number,
     and not past its last daf."""
@@ -6525,6 +6549,18 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
             q += 2
             start -= 1
             continue
+        if isinstance(w, str) and w[:1] in ("(", "[") and toks[q][1] not in ("src", "gem"):
+            # (a reference inside the dibbur: "גרסי' בפרק אלו נערות (דף לו.) החרשת", "גמ' [בגמ'
+            # כאן דף קה.] קרנא": only the daf, small)
+            e = next((x for x in range(q, min(start, q + 4)) if re.search(r"[)\]][.,:;]?$", str(toks[x][0]))), None)
+            ws = [str(x[0]).strip("([") for x in toks[q:(e or q) + 1]]
+            core_ = re.sub(r"[)\]][.,:;]?$", "", ws[-1])
+            if e is not None and e > q and ws[-2] == "דף" and amud_label(core_) \
+                    and all(norm(x) in ("בגמ", "בגמרא", "כאנ", "לעיל", "לקמנ") for x in ws[:-2]):
+                head.append([f"({amud_label(core_)}){ws[-1][len(core_) + 1:]}", "src"] + list(toks[q][2:]))
+                start -= e - q
+                q = e + 1
+                continue
         head.append(toks[q])
         q += 1
     toks = head + list(toks[q:])
@@ -6721,7 +6757,12 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
         if (nm or has_daf) and j < len(toks) and toks[j][1] != "gem":
             raw = toks[j][0]
             core = raw.rstrip(",;)")
+            if re.search(r"[.:]:$", core):
+                core = core[:-1]         # ("ברכות דף לו.: החושש": the amud, and a colon)
             lab = amud_label(core)
+            if lab is None and has_daf and (toks[k][1] in (True, False)) and re.fullmatch(r"[א-ת]{1,3}", core) \
+                    and daf_of(" ".join(nm[0]) if nm else "", core):
+                lab = core               # ("בע\"ז דף כז איתמר": a daf without its amud)
             if lab and nm and not has_daf and not daf_of(" ".join(nm[0]), core):
                 lab = None       # ("לבשל ביצה קלה.", "למוצאי שבת מיד.": words, not a daf)
             if lab and (nm or has_daf):
@@ -6740,6 +6781,10 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
                         place = [out.pop()[0]]
                     elif where(lab) is not None:
                         place = [where(lab)] if where(lab) else []
+                    elif (re.search(r"[.:]$", core) and gem_daf(lab) is not None) or lab == core:
+                        # ("דהא בסוטה דף יח: פסיק", "בסוף האשה שהלכה דף קיח:": what the text
+                        # has just named says of which masechet; only the daf in brackets)
+                        place = []
                     else:
                         out.append(toks[k])
                         k += 1
@@ -8330,6 +8375,8 @@ def prepare_masechet(root, m, fix=None):
     report.append(f"{len(_mr)} הפניות שהמסכת שלהן נקבעה לפי לשון הגמרא באותו דף: " + " | ".join(_mr))
     _rn, _rm = ref_decisions(m, rosh, rif, comm)
     _rn, _rm = _rn + _rn1, [x for x in _rm if x in _rm1]
+    _tw = twice_marked([p["tokens"] for p in rif or []])
+    report.append(f"{_tw} ציוני דף שנרשמו פעמיים (בעגולים ובמרובעים) ברי\"ף: נשאר אחד")
     report.append(f"{_rn} הפניות שתוקנו בקריאה; טעויות דפוס בהפניות שלא נמצאו: " + " | ".join(_rm))
     report.append(f"{len(_rp)} הפניות לדף שאין במסכת שנזכרה הוחזרו למסכת זו: " + " | ".join(_rp))
     report.append(f"ב{comm_name} {square_refs([e['tokens'] for e in comm])} מראי מקומות שהיו בסוגריים מרובעים - בעגולים ובקטן ככל ההפניות")
