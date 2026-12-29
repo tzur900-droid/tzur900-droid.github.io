@@ -32,7 +32,7 @@ for (a,b,off) in((127,183,4),(355,435,186)):
                     sc={}
                     g=[q[k:k+9] for k in range(len(q)-9)]
                     lo=5 if off==4 else 187; hi=124 if off==4 else 351
-                    for t_ in range(lo,hi+1):
+                    for t_ in range(max(lo,n+off-5),min(hi,n+off+5)+1):
                         B.setdefault(t_,body(t_)); sc[t_-off]=sum(h in B[t_] for h in g)/max(1,len(g))
                     best=max(sc,key=sc.get); tot+=1
                     if sc.get(n,0)<.1 or best!=n and sc[best]>2*sc.get(n,0): bad+=1; print('עמ',p,'ציון',n,round(sc.get(n,0),2),'הטוב',best,round(sc[best],2))
