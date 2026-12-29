@@ -6989,6 +6989,7 @@ def page_seams(rif, most=12):
 
 
 COMM_JOIN = os.path.join(os.path.dirname(__file__), "..", "data", "comm_join.txt")
+COMM_SPLIT = os.path.join(os.path.dirname(__file__), "..", "data", "comm_split.txt")
 
 
 def join_comments(m, comm, path=COMM_JOIN):
@@ -7008,11 +7009,45 @@ def join_comments(m, comm, path=COMM_JOIN):
         for k in range(len(comm) - 1):
             a, b = comm[k]["tokens"], comm[k + 1]["tokens"]
             if [norm(t[0]) for t in a] == w1 and [norm(t[0]) for t in b[:len(w2)]] == w2:
-                a[-1][0] = re.sub(r"[.,:]*$", ".", a[-1][0])
+                a[-1][0] = re.sub(r"(?<![.,:])[.,:]*$", ".", a[-1][0])
                 a.extend([t[0], False] + list(t[2:]) for t in b)
                 del comm[k + 1]
                 n += 1
                 break
+        else:
+            missing.append(line.strip())
+    return n, missing
+
+
+def split_comments(m, comm, path=COMM_SPLIT):
+    """A comment whose dibbur the digital text runs on at the end of the one before it:
+    masechet | how the earlier one ends | the dibbur. Two entries. -> (split, not found)."""
+    if not os.path.exists(path):
+        return 0, []
+    n, missing = 0, []
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#") or line.count("|") < 2:
+            continue
+        mm, one, two = [x.strip() for x in line.split("|")[:3]]
+        if mm != m:
+            continue
+        w1, w2 = [norm(x) for x in one.split()], [norm(x) for x in two.split()]
+        w = w1 + w2
+        for k, e in enumerate(comm):
+            t = [norm(x[0]) for x in e["tokens"]]
+            at = next((q for q in range(len(t) - len(w) + 1) if t[q:q + len(w)] == w), None)
+            if at is None:
+                continue
+            cut = at + len(w1)
+            new = dict(e, tokens=e["tokens"][cut:])
+            e["tokens"] = e["tokens"][:cut]
+            e["tokens"][-1][0] = re.sub(r"(?<![.,:])[.,:]*$", ":", e["tokens"][-1][0])
+            for x in new["tokens"][:len(w2)]:
+                x[1] = True
+            new["tokens"][len(w2) - 1][0] = re.sub(r"(?<![.,:])[.,:]*$", ".", new["tokens"][len(w2) - 1][0])
+            comm.insert(k + 1, new)
+            n += 1
+            break
         else:
             missing.append(line.strip())
     return n, missing
@@ -7088,6 +7123,11 @@ def load_masechet(root, m, found=None):
         report.append(f"{_j} דיבורים שנקטעו בקובץ חוברו להמשכם (data/comm_join.txt)")
     for _x in _jm:
         report.append(f"חיבור דיבורים שלא נמצא מקומו: {_x}")
+    _s, _sm = split_comments(m, comm)
+    if _s:
+        report.append(f"{_s} דיבורים שנדבקו לסוף הפירוש הקודם הופרדו (data/comm_split.txt)")
+    for _x in _sm:
+        report.append(f"דיבור דבוק שלא נמצא מקומו: {_x}")
     report.append(f"{fix_typos(m, rosh, rif, comm)} טעויות דפוס בטקסט שתוקנו (data/typos.txt)")
     report.append(f"{split_glued_words(rosh, rif, comm, shas_counts(root))} מילים דבוקות שהופרדו (שלאהפילה: שלא הפילה)")
     # (a passage of the Rif whose words are strewn with quotation marks in the middle,

@@ -78,6 +78,8 @@ for f in sorted(glob.glob(f"{D}/data/review/*_*_[0-9][0-9].txt")):
             # data/vilna.txt "keep" takes one back)
             note = lines[li + 1] if li + 1 < len(lines) and lines[li + 1].startswith("#") else ""
             isref = wrong[:1] in "([" or right[:1] in "(["
+            if not sure and (m_, part, N(wrong)) in settled:
+                continue
             if isref:
                 if sure: refs.append(" | ".join(p[:6]))
                 else: doubt.append((" | ".join(p[:6]), ""))
