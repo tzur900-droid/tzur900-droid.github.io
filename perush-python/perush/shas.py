@@ -6439,7 +6439,13 @@ def split_glued(toks):
         w = t[0]
         m = re.fullmatch(r"(.*[)\]][.,:;]?)([א-ת].*)", w) if isinstance(w, str) and ")" in w else None
         m2 = re.fullmatch(r"([א-ת][^()]*)(\(.*)", w) if isinstance(w, str) else None
-        if m and t[1] in (True, False):
+        if m is None and isinstance(w, str):
+            # ("[דף ט.]דכי אמרי'", "(שאין אדם)[שאדם]")
+            m = re.fullmatch(r"([^\[\]]*[.:]\][.,:;]?)([א-ת].*)", w) or re.fullmatch(r"([^()\[\]]*\))(\[.*)", w)
+        if isinstance(w, str) and out and out[-1][0] == "(דף" and re.fullmatch(r"[א-ת]{1,4}[.:]?\)\[דף", w):
+            # ("בבבא בתרא (דף נ)[דף קלו:]": the editors' correction of the daf, alone)
+            out[-1] = ["[דף"] + list(t[1:])
+        elif m and t[1] in (True, False):
             out.append([m.group(1)] + list(t[1:]))
             out.append([m.group(2)] + list(t[1:]))
         elif m2 and t[1] in (True, False):
@@ -6761,6 +6767,7 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
                 core = core[:-1]         # ("ברכות דף לו.: החושש": the amud, and a colon)
             lab = amud_label(core)
             if lab is None and has_daf and (toks[k][1] in (True, False)) and re.fullmatch(r"[א-ת]{1,3}", core) \
+                    and not re.search(r"[\[(]", str(toks[k][0]) + str(toks[j - 1][0])) \
                     and daf_of(" ".join(nm[0]) if nm else "", core):
                 lab = core               # ("בע\"ז דף כז איתמר": a daf without its amud)
             if lab and nm and not has_daf and not daf_of(" ".join(nm[0]), core):
@@ -8375,6 +8382,16 @@ def prepare_masechet(root, m, fix=None):
     report.append(f"{len(_mr)} הפניות שהמסכת שלהן נקבעה לפי לשון הגמרא באותו דף: " + " | ".join(_mr))
     _rn, _rm = ref_decisions(m, rosh, rif, comm)
     _rn, _rm = _rn + _rn1, [x for x in _rm if x in _rm1]
+    _lat = 0
+    for _t in [p["tokens"] for p in rif or []] + [e["tokens"] for e in comm] + [p for x in rosh for p in x["paras"]]:
+        _bad = [q for q, x in enumerate(_t) if re.fullmatch(r"[A-Za-z]+", str(x[0]))]
+        for q in _bad[::-1]:         # ("[צ:] U המצניע": a key pressed by mistake)
+            del _t[q]
+        _lat += len(_bad)
+        if _t and re.match(r"-[א-ת]", str(_t[0][0])):
+            _t[0][0] = str(_t[0][0])[1:]
+    if _lat:
+        report.append(f"{_lat} אותיות לועזיות שנשתרבבו נמחקו")
     _tw = twice_marked([p["tokens"] for p in rif or []])
     report.append(f"{_tw} ציוני דף שנרשמו פעמיים (בעגולים ובמרובעים) ברי\"ף: נשאר אחד")
     report.append(f"{_rn} הפניות שתוקנו בקריאה; טעויות דפוס בהפניות שלא נמצאו: " + " | ".join(_rm))
