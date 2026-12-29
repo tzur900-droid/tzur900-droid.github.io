@@ -7491,6 +7491,42 @@ def whole_dibbur(comm, rif):
         if best and len(dh) + best >= 3:
             e["dh_len"] = dl + best
             out.append(" ".join(str(t[0]) for t in toks[:dl + best]))
+    # a dibbur of two words or more that breaks off in the middle of the Rif's words ("אמר ליה
+    # חוזר | לראש פי' טעה ..."): to where the commentary leaves them (one word may differ)
+    for e in comm:
+        toks, dl, j = e["tokens"], e.get("dh_len", 0), e.get("para")
+        if dl < 2 or j is None or dl >= len(toks) or re.search(r"[.:]$|^וכו|^וגו", str(toks[dl - 1][0])):
+            continue
+        ref = [loose(str(t[0])) for p in rif[max(0, j - 1):j + 2] for t in p["tokens"] if t[1] not in ("gem", "src", "star")]
+        have = [loose(str(t[0])) for t in toks[:dl] if t[1] not in ("gem", "src", "star") and norm(str(t[0])) not in SKIP_DH]
+        near = lambda a, b: a == b or re.sub("[וי]", "", a) == re.sub("[וי]", "", b) != ""
+        if len(have) < 2:
+            continue
+        best = 0
+        for q in range(len(ref) - 2):
+            if ref[q:q + 2] != have[-2:]:
+                continue
+            x, y, last, miss = dl, q + 2, 0, 0
+            while x < len(toks) and y < len(ref) and x - dl < 40:
+                if toks[x][1] in ("gem", "src", "star"):
+                    x += 1
+                    continue
+                w = loose(str(toks[x][0]))
+                if near(w, ref[y]):
+                    x, y = x + 1, y + 1
+                    last = x - dl
+                    if re.search(r"[.:]$", str(toks[x - 1][0])):
+                        break
+                elif not miss and x + 2 < len(toks) and y + 2 < len(ref) and \
+                        near(loose(str(toks[x + 1][0])), ref[y + 1]) and near(loose(str(toks[x + 2][0])), ref[y + 2]):
+                    miss, x, y = 1, x + 1, y + 1
+                else:
+                    break
+            best = max(best, last)
+        if best and not any(norm(str(t[0])) in ("מסכת", "סליק", "סליקא") for t in toks[dl:dl + best]):
+            e["dh_len"] = dl + best
+            out.append(" ".join(str(t[0]) for t in toks[:dl]) + " ‖ " + " ".join(str(t[0]) for t in toks[dl:dl + best]) +
+                       " ‖ " + " ".join(str(t[0]) for t in toks[dl + best:dl + best + 2]))
     return out
 
 
