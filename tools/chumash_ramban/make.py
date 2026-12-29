@@ -31,6 +31,8 @@ d = json.load(open(src, encoding="utf-8"))
 if old:
     L = d["main"].split("\n")
     d["main"] = "\n".join(L[:next(k for k, l in enumerate(L) if l.startswith("## הפטרות"))])
+# the full name of the haftara of Shabbat Erev Rosh Chodesh is too long for the running head of a page this narrow
+d["main"] = d["main"].replace("הפטרת שבת ערב ראש חודש (מחר חודש)", "הפטרת שבת ערב ראש חודש")
 d.update(SETTINGS)
 for c in d["comms"]:
     c["font"], c["size"] = "Noto Serif Hebrew", 7
