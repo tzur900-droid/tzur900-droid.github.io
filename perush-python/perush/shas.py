@@ -84,6 +84,74 @@ def tokens(line, bold_tags=True):
     return out
 
 
+def _bare(w):
+    """A word as compared for a dibbur: its letters without ו and י inside, the plural's ן as
+    ם, no ו or ד before it."""
+    cut = w.rstrip(".:,)]").endswith(("'", "׳"))
+    w = re.sub(r"[^א-ת]", "", w)
+    if len(w) > 3 and w[0] in "וד":
+        w = w[1:]
+    w = w[:1] + re.sub("[וי]", "", w[1:])
+    return re.sub("ן$", "ם", w) + ("'" if cut else "")
+
+
+def _bare_words(ws):
+    """-> [(bare word, place)], ש"מ and the like written out."""
+    out = []
+    for k, w in enumerate(ws):
+        x = re.sub(r"[^א-ת\"]", "", w)
+        full = {'ש"מ': "שמע מינה", 'וש"מ': "שמע מינה", 'א"צ': "אין צריכין", 'א"ל': "אמר ליה", 'א"ר': "אמר רבי",
+                'ת"ר': "תנו רבנן", 'ה"ה': "הוא הדין", 'או"א': "אחד ואחד", 'א"א': "אי אפשר"}.get(x)
+        out += [(_bare(v), k) for v in full.split()] if full else [(_bare(w), k)]
+    return [x for x in out if x[0].strip("'")]
+
+
+def near_dibbur(e, rif, start=0):
+    """Where in a passage of the Rif (its words) the dibbur of e is, written a little otherwise
+    there: most of its words, in their order and close together. -> (first, last) or None."""
+    def same(a, b):
+        if a == b:
+            return len(a) > 1
+        for x, y in ((a, b), (b, a)):
+            if x.endswith("'") and len(x) >= 3 and y.startswith(x[:-1]):
+                return True
+        return False
+    toks = [t for t in e["tokens"][:e.get("dh_len", 0) + 6] if t[1] not in ("gem", "src")]
+    dl = sum(1 for t in e["tokens"][:e.get("dh_len", 0)] if t[1] not in ("gem", "src"))
+    words = [str(t[0]) for t in toks]
+    stopped = dl and words[min(dl, len(words)) - 1].endswith((".", ":"))
+    skip = {norm(x) for x in ("גמ'", "גמרא", "מתני'", "מתניתין", "גרסי'", "גרסינן", "וגרסי'", "וגרסינן", "בגמ'", "בגמרא",
+                              "ירושלמי", "פירוש", "פי'", "וכו'", "כו'", "וגו'")}
+    if not stopped:
+        # (a dibbur with no stop after it: its first words, all of them as they are)
+        if not dl or norm(words[0]) in skip:
+            return None
+        words = words[:4]
+    else:
+        words = words[:dl]
+    c = next((k for k, w in enumerate(words) if k and norm(w) in ("וכו", "כו", "וגו")), len(words))
+    dh = [x for x, k in _bare_words(words[:c]) if norm(words[k]) not in skip][:6]
+    if len(dh) < 2:
+        return None
+    need = len(dh) if len(dh) <= 2 or not stopped else max(2, -(-len(dh) * 2 // 3))
+    ref = _bare_words(rif)
+    best = None
+    for q in range(len(ref)):
+        i0 = next((i for i in range(min(2, len(dh))) if same(dh[i], ref[q][0])), None)
+        if i0 is None:
+            continue
+        p, n = q, 1
+        for x in dh[i0 + 1:]:
+            y = next((y for y in range(p + 1, min(len(ref), p + 4)) if same(x, ref[y][0])), None)
+            if y is not None:
+                p, n = y, n + 1
+        if n >= need:
+            v = (ref[q][1] >= start, n, -(p - q), -q)
+            if best is None or v > best[0]:
+                best = (v, ref[q][1], ref[min(p, q + 3)][1])
+    return best and best[1:]
+
+
 def is_hadran(toks, k):
     """Whether the end of a perek ("הדרן עלך ...", "סליקו להו ...") begins at word k; not the
     word in the run of the text ("פירושי דלא סליקו ומשום הכי")."""
@@ -4539,8 +4607,18 @@ class Book:
                     if q is not None:
                         found = at = self.off[k] + q + len(dh) - 1
                         last_k, last_q = k, q
+                if found is None:
+                    # (the dibbur in a spelling of its own: "וש"מ דיינין המכירין" for the
+                    # Rif's "ושמע מינה דיינים המכירים")
+                    q = near_dibbur(e, [w.text for w in units[k].words], last_q if last_k == k else 0)
+                    if q is not None:
+                        found = at = self.off[k] + q[1]
+                        last_k, last_q = k, q[0]
                 if at is None:
-                    at = self.off[k] + len(units[k].words) - 1
+                    # (words of the Gemara the Rif does not bring, "גרסי' בגמ' ...": with the
+                    # comment before it, in the commentary's order; before, at the end of the
+                    # passage, where the comments after it waited for it and left a hole)
+                    at = max(self.off[k], self.c_pmax[-1] if self.c_pmax else 0)
             if k is None:
                 dhs.append(None)
             self.c_at.append(found)
