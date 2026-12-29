@@ -48,6 +48,9 @@ for m_, files in {"יבמות": ["רשי/סדר נשים/רשי על יבמות.
                   "כתובות": ["רשי/סדר נשים/רשי על כתובות.txt", "ריף/סדר נשים/ריף כתובות.txt"]}.items():
     t = " ".join(open(f"{S}/lib/אוצריא/תלמוד בבלי/ראשונים/{f}", encoding="utf-8").read() for f in files)
     other[m_] = " " + N(re.sub(r"<[^>]*>", " ", t)) + " "
+# (versions the editor keeps as they are: not "fixed" to Rashi or the Rif)
+keep = [[x.strip() for x in l.split("|")] for l in open(f"{D}/data/typos_keep.txt", encoding="utf-8")
+        if "|" in l and not l.startswith("#")]
 ok, doubt = [], []
 # (a misprint the second reading settled with its evidence: no longer the editor's)
 settled = set()
@@ -65,6 +68,8 @@ for f in sorted(glob.glob(f"{D}/data/review/*_*_[0-9][0-9].txt")):
             continue
         m_, part, wrong, right, ctx = p[0], p[1], p[3], p[4], p[5]
         why = None
+        if any(k[0] == m_ and k[1] == part and N(k[2]) in N(wrong) and (N(k[3]) in N(ctx) or N(ctx) in N(k[3])) for k in keep):
+            continue
         if sure and second:
             why = "הכרעה בקריאה שנייה"
         elif (m_, part, N(wrong)) in settled:
