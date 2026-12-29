@@ -8322,9 +8322,11 @@ def prepare_masechet(root, m, fix=None):
         lone_stops(p_["tokens"], p_)
     # (גמ' and מתני' that open a paragraph: the label's font, whatever a rule made of them)
     # (in the Rif too: "[טו:] מתני' ומודה ר' יהושע")
-    for p_ in [p_ for x in rosh for p_ in x["paras"]] + [p["tokens"] for p in rif or []]:
+    # (the Rif's "מתניתין דקתני" written in full is his own talk of the Mishna, no label)
+    for p_, w_ in [(p_, ("גמ", "גמרא", "מתני", "מתניתינ")) for x in rosh for p_ in x["paras"]] + \
+            [(p["tokens"], ("גמ", "מתני")) for p in rif or []]:
         k = next((k for k, t in enumerate(p_) if t[1] not in ("gem", "src")), None)
-        if k is not None and norm(str(p_[k][0])) in ("גמ", "גמרא", "מתני", "מתניתינ"):
+        if k is not None and norm(str(p_[k][0])) in w_:
             p_[k][1] = "label"
     # (the amud's mark before the הדרן belongs to the perek that begins there)
     for j in range(len(rif) - 1):
@@ -8360,6 +8362,9 @@ def prepare_masechet(root, m, fix=None):
     for _x in _nm:
         report.append(f"הגהה שלא נמצא מקומה: {_x}")
         issues.append({"kind": "regress", "where": m, "text": "הגהה שלא נמצא מקומה: " + _x, "fixed": False})
+    # (a stop put after a word that had one, where a dibbur was joined: "אית ליה..")
+    for t_ in [t_ for e in comm for t_ in e["tokens"]]:
+        t_[0] = re.sub(r"(?<!\.)\.\.$", ".", str(t_[0]))
     # (last of all, so that no rule of Rashi's letters touches them)
     if comm and rif:
         _rq, _rqm = rif_quotes(m, comm, rif)
