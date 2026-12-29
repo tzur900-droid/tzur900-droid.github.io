@@ -4164,6 +4164,7 @@ COMM_HEAD = {"נימוקי יוסף": ("נימוקי", "יוסף"), 'ר"ן': ("�
 COMM_AHEAD = 12     # words of the Rif after a page whose comments may still come on it
 COMM_TIGHT = 0.8    # how far the commentary's spaces may close
 TEXT_TIGHT = 0.85   # and the Rosh's and the Rif's (as InDesign's word spacing, down to 80%)
+ROSH_MARKS = False   # "רי״ף עמ' ..." in the Rosh's margin, where a siman begins
 LONE_TIGHT = (0.8, 0.75, 0.7, 0.65)   # tried in turn, only where a page's Rif would end with one word on its line
 
 
@@ -5445,13 +5446,19 @@ class Book:
             return r
         for k, v in r.items():
             q.setdefault(k, v)
+        even_out(q["text"])
+        ends = [c for c in q["cols"] if c]
+        if ends and r["cnext"] not in self.c_ends:
+            # (a comment that goes on overleaf: its last line here is not the end of it)
+            ends[-1][-1].last = False
         return q
 
     def finish(self, r):
         """Stretch the lines so that every column and the text reach the bottom (and first
         even the spaces of every paragraph on the page)."""
-        r = self.take_up_lone(r)
         even_out(r["text"])
+        # (only where the even spacing of the lines did not bring it words from above)
+        r = self.take_up_lone(r)
         for c in r["cols"]:
             even_out(c)
         def stretch(lines, target, cap):
@@ -5659,10 +5666,18 @@ class Book:
                         page.frames.append(Frame(col, R - k * (pg["colw"] + self.gap), top))
                 if pg.get("foot"):
                     page.frames.append(Frame(pg["foot"], R, top))
+                # (the editor's notes of both columns, on every page)
+                for col in pg["cols"] + [pg.get("foot") or []]:
                     for l in col:
-                        day_box(mr if k == 0 else ml, l, bst)
-                        if getattr(l, "note", None):
-                            page.marks.append((mr if k == 0 else ml, top + l.y + l.h * 0.72, l.note, mst))
+                        for w in l.words:
+                            if isinstance(w.ref, str) and w.ref.startswith("הגה:"):
+                                notes_.append((l.y, l, w.ref[4:]))
+                # the place in the Rif beside each siman: only if asked for (ROSH_MARKS)
+                if ROSH_MARKS:
+                    for k, col in enumerate(pg["cols"]):
+                        for l in col:
+                            if getattr(l, "note", None):
+                                page.marks.append((mr if k == 0 else ml, top + l.y + l.h * 0.72, l.note, mst))
             else:
                 for l in pg["text"]:
                     day_box(R - l.right + self.gap / 2 if l.right > 1 else mr, l, sst if l.right > 1 else bst)
@@ -5689,6 +5704,12 @@ class Book:
                     for l in cols[1]:
                         l.right = (self.wide - l.width) if l.width < self.wide - 0.5 else 0.0
                     page.frames.append(Frame(cols[1], L + self.wide, top))
+            # (every star on the page has its note in the margin)
+            stars = sum(isinstance(w.ref, str) and w.ref.startswith("הגה:")
+                        for f_ in page.frames for l in f_.lines for w in l.words)
+            if stars != len(notes_):
+                self.lost_notes = getattr(self, "lost_notes", []) + [
+                    {"kind": "star_note", "page": n + 1, "detail": f"{stars} כוכביות ו-{len(notes_)} הערות בשוליים"}]
             for _, l_, text_ in sorted(notes_, key=lambda t: t[0]):
                 margin_note(l_, text_)
             out.append(page)
@@ -7888,5 +7909,5 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
     info = {"name": m, "comm_name": comm_name, "rosh_pages": len(rosh_pages), "rif_pages": len(rif_pages),
             "day_pages": info_days,
             "first_day": first_day, "last_day": first_day + len(starts) - 1, "issues": issues,
-            "layout": check_layout(book, rosh_pages, rif_pages)}
+            "layout": check_layout(book, rosh_pages, rif_pages) + getattr(book, "lost_notes", [])}
     return pages, report, info
