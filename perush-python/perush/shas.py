@@ -1356,6 +1356,42 @@ def typo_decisions(m, rosh, rif, comm, path=TYPOS_REVIEW):
     return n_, missing
 
 
+NOTES = os.path.join(os.path.dirname(__file__), "..", "data", "notes.txt")
+
+
+def add_notes(m, rosh, rif, comm, path=NOTES):
+    """The marginal notes the editor asked for (data/notes.txt): a star before the word in
+    the text, the note small in the margin, as those the Rif has. After every check and
+    comparison, so that the star parts no words. -> (added, not found)."""
+    if not os.path.exists(path):
+        return 0, []
+    seqs = {"comm": [(e["tokens"], e) for e in comm], "rif": [(p["tokens"], None) for p in rif],
+            "rosh": [(p, None) for x in (rosh or []) for p in x["paras"]]}
+    n_, missing = 0, []
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#") or line.count("|") < 4:
+            continue
+        mm, part, word, note, ctx = [x.strip() for x in line.split("|", 4)]
+        if mm != m or part not in seqs:
+            continue
+        cw, w0 = decision_ctx(ctx), norm(word)
+        at = None
+        for toks, e in seqs[part]:
+            idx = [k for k in range(len(toks)) if isinstance(toks[k][0], str) and toks[k][1] not in ("gem", "src", "star")]
+            tn = [norm(toks[k][0]) for k in idx]
+            q = next((q for q in range(len(tn) - len(cw) + 1) if tn[q:q + len(cw)] == cw), None)
+            if q is not None and w0 in cw:
+                at = idx[q + cw.index(w0)]
+                toks.insert(at, ["*", "star", "הגה:" + note])
+                if e is not None and at < e.get("dh_len", 0):
+                    e["dh_len"] += 1
+                n_ += 1
+                break
+        if at is None:
+            missing.append(line.strip())
+    return n_, missing
+
+
 def bracket_rashi(comm):
     """Words in square brackets just before or after Rashi's bold that Rashi has right there
     -- the editor's words of the dibbur he explains, "[עבדי מלוג] מה שאשה מכנסת לבעלה" for
@@ -5198,6 +5234,7 @@ class Book:
             nst = Style("Frank Ruhl Libre", 6.2)
             outer_x0, outer_x1 = (0.0, L) if n % 2 == 0 else (R, self.pw)
             note_y = [0.0]
+            notes_ = []
 
             def margin_note(l, text):
                 # an editor's note: small, in the outer margin by its line, a few lines if need be
@@ -5221,7 +5258,7 @@ class Book:
 
             def day_box(x, l, st):
                 for lab in [w.ref for w in l.words if isinstance(w.ref, str) and w.ref.startswith("הגה:")]:
-                    margin_note(l, lab[4:])
+                    notes_.append((l.y, l, lab[4:]))
                 labs = [w.ref for w in l.words if isinstance(w.ref, str) and not w.ref.startswith("הגה:")]
                 days = [lab for lab in labs if lab.startswith("יום ")]
                 for lab in days:
@@ -5271,6 +5308,8 @@ class Book:
                     for l in cols[1]:
                         l.right = (self.wide - l.width) if l.width < self.wide - 0.5 else 0.0
                     page.frames.append(Frame(cols[1], L + self.wide, top))
+            for _, l_, text_ in sorted(notes_, key=lambda t: t[0]):
+                margin_note(l_, text_)
             out.append(page)
         return out
 
@@ -7150,6 +7189,12 @@ def prepare_masechet(root, m, fix=None):
     issues += text_checks(rosh, rif, comm, m)
     from .shas_check import general_checks
     issues += general_checks(rosh, rif, comm, m)
+    _nn, _nm = add_notes(m, rosh, rif, comm)
+    if _nn:
+        report.append(f"{_nn} הגהות נוספו בשוליים לפי בקשת העורך (data/notes.txt)")
+    for _x in _nm:
+        report.append(f"הגהה שלא נמצא מקומה: {_x}")
+        issues.append({"kind": "regress", "where": m, "text": "הגהה שלא נמצא מקומה: " + _x, "fixed": False})
     return rosh, rif, comm, comm_name, report, issues, al
 
 
