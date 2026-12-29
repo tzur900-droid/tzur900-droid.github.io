@@ -106,3 +106,10 @@ open(f"{D}/data/typos_doubt.txt", "w", encoding="utf-8").write(
 print(len(ok), "misprints confirmed;", len(doubt), "left for the editor")
 import collections
 print(collections.Counter(w.split()[0] if w else "" for _, w in ok))
+
+# our own conjectures go in {curly} brackets: square ones are only those the text had before us
+# (as the editor asked: they have not the same authority)
+for _l, _ in ok:
+    _p = [x.strip() for x in _l.split("|")]
+    if re.fullmatch(r"\[[^\[\]]*[א-ת][^\[\]]*\]", _p[4]) and "[" not in _p[3] and not re.search(r"[.:]\]$", _p[4]):
+        print("בסוגריים מרובעים, אף שהתיקון שלנו (צריך מסולסלים):", _l)
