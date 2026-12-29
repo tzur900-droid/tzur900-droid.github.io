@@ -7243,10 +7243,11 @@ def refs_past_end(rosh, rif, comm, masechet):
                 here = gem_daf(str(t[0]).strip("[]")) or here
                 continue
             q = re.match(r"\((.+?) ([א-ת]{1,4}[.:])\)(.*)$", str(t[0])) if t[1] == "src" else None
-            if not q or q.group(1) not in LAST_DAF or q.group(1) == masechet or masechet not in LAST_DAF:
+            name = q.group(1).replace("קדושין", "קידושין") if q else None
+            if name not in LAST_DAF or name == masechet or masechet not in LAST_DAF:
                 continue
             n = gem_daf(q.group(2))
-            if n is None or n <= gem_daf(LAST_DAF[q.group(1)] + ":") or n > gem_daf(LAST_DAF[masechet] + ":"):
+            if n is None or n <= gem_daf(LAST_DAF[name] + ":") or n > gem_daf(LAST_DAF[masechet] + ":"):
                 continue
             was = str(t[0])
             if marks and here is not None and abs(n - here) <= 2:
