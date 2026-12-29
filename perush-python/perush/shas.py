@@ -4164,7 +4164,7 @@ COMM_HEAD = {"נימוקי יוסף": ("נימוקי", "יוסף"), 'ר"ן': ("�
 COMM_AHEAD = 12     # words of the Rif after a page whose comments may still come on it
 COMM_TIGHT = 0.8    # how far the commentary's spaces may close
 TEXT_TIGHT = 0.85   # and the Rosh's and the Rif's (as InDesign's word spacing, down to 80%)
-ROSH_MARKS = False   # "רי״ף עמ' ..." in the Rosh's margin, where a siman begins
+ROSH_MARKS = True   # "רי״ף עמ' ..." in the Rosh's margin, where a siman begins
 LONE_TIGHT = (0.8, 0.75, 0.7, 0.65)   # tried in turn, only where a page's Rif would end with one word on its line
 
 
@@ -5623,6 +5623,7 @@ class Book:
             outer_x0, outer_x1 = (0.0, L) if n % 2 == 0 else (R, self.pw)
             note_y = [0.0]
             notes_ = []
+            taken = []          # the lines of the outer margin that hold a mark already
 
             def margin_note(l, text):
                 # an editor's note: small, in the outer margin by its line, a few lines if need be
@@ -5639,6 +5640,10 @@ class Book:
                         line = t
                 if line:
                     lines.append(line)
+                # (never over a mark of the same margin: under it)
+                for q in sorted(taken):
+                    if y - mst.size < q < y + len(lines) * nst.size * 1.25:
+                        y = q + nst.size * 1.6
                 for t in lines:
                     page.marks.append((xc, y, t, nst))
                     y += nst.size * 1.25
@@ -5678,6 +5683,8 @@ class Book:
                         for l in col:
                             if getattr(l, "note", None):
                                 page.marks.append((mr if k == 0 else ml, top + l.y + l.h * 0.72, l.note, mst))
+                                if (k == 0) == (n % 2 == 1):
+                                    taken.append(top + l.y + l.h * 0.72)     # in the outer margin
             else:
                 for l in pg["text"]:
                     day_box(R - l.right + self.gap / 2 if l.right > 1 else mr, l, sst if l.right > 1 else bst)
