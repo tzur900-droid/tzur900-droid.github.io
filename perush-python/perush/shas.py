@@ -1434,6 +1434,52 @@ def near_match(seqs, ww, cw):
     return None
 
 
+RIF_QUOTES = os.path.join(os.path.dirname(BOLD_DECISIONS.replace("tests", "data")), "rif_quotes.txt")
+
+
+def rif_quotes(m, comm, rif, path=None, least=15, share=0.8):
+    """The Rif's own words that the commentator brings at length in his name ("וכתב הרי"ף
+    ז"ל ... עכ"ל"): bold like a dibbur. Only the stretches read by eye (data/rif_quotes.txt),
+    and only while they are indeed in the Rif, near word for word. -> (done, not done)."""
+    path = path or RIF_QUOTES
+    if not os.path.exists(path):
+        return [], []
+    sk = lambda w: re.sub("[וי]", "", loose(str(w)))
+    ref = [sk(t[0]) for p in rif for t in p["tokens"] if t[1] not in ("gem", "src", "star")]
+    grams = {tuple(ref[q:q + 2]) for q in range(len(ref) - 1)}
+    done, missing = [], []
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#") or line.count("|") != 2:
+            continue
+        mm, a, b = [x.strip() for x in line.split("|")]
+        if mm != m:
+            continue
+        a_, b_ = decision_ctx(a), decision_ctx(b)
+        hit = None
+        for toks in (e["tokens"] for e in comm):
+            idx = [k for k in range(len(toks)) if isinstance(toks[k][0], str) and toks[k][1] not in ("gem", "src")]
+            tn = [norm(toks[k][0]) for k in idx]
+            q = next((q for q in range(len(tn)) if tn[q:q + len(a_)] == a_), None)
+            r = None if q is None else next((r for r in range(q, len(tn)) if tn[r:r + len(b_)] == b_), None)
+            if r is not None:
+                hit = (toks, idx[q:r + len(b_)])
+                break
+        if hit is None:
+            missing.append(line.strip() + "  [לא נמצא]")
+            continue
+        toks, ks = hit
+        ws = [sk(toks[k][0]) for k in ks]
+        good = sum(1 for x in range(len(ws)) if tuple(ws[x:x + 2]) in grams or tuple(ws[max(0, x - 1):x + 1]) in grams)
+        if len(ws) < least or good < share * len(ws):
+            missing.append(line.strip() + f"  [{good} מתוך {len(ws)}]")
+            continue
+        for k in ks:
+            if toks[k][1] in (False, "rashi"):
+                toks[k][1] = True
+        done.append(f"{len(ws)} מילים, {100 * good // len(ws)}%: {a} ... {b}")
+    return done, missing
+
+
 def bold_decisions(m, comm, rosh=None, path=None):
     """The decisions made reading the bold place by place (data/bold_decisions.txt), after
     all the rules: masechet | comm/rosh | plain/bold | the words to change | words around them
