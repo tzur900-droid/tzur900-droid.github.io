@@ -6747,6 +6747,12 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
                     ref(place, at, trail, extra)
                     k = e + 1
                     continue
+                if close == ")" and rest and not amud_label(rest[-1]) and any(amud_label(x) for x in rest) and (
+                        "דף" in words or any([norm(x) for x in rest[:len(ws)]] == [norm(x) for x in ws] for ws, _ in names)):
+                    # ("(בכורות דף כב. ע\"ש)", "(שבת לו. ע\"ש בתוס')": one small reference)
+                    out.append([f"({' '.join(amud_label(x) or x for x in rest)}){trail}", "src"] + extra)
+                    k = e + 1
+                    continue
                 many = [amud_label(x) or (amud_label(x[1:]) and "ו" + amud_label(x[1:])) for x in rest]
                 if close == ")" and "דף" in words and sum(map(bool, many)) >= 2 and all(many[next(q for q, x in enumerate(many) if x):]):
                     # ("חולין (דף צה. וקי:)": two places in the masechet named)
