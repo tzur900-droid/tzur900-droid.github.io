@@ -287,7 +287,9 @@ def even_lines(lines, slack=10):
             ends = range(max(1, nxt - slack), min(n - 1, nxt + slack) + 1)
         for i, ci in best[line_no].items():
             for j in ends:
-                if j <= i or (j < n and getattr(words[j - 1], 'glue', False)):
+                # (nor after a label, גמ' or מתני': it stays with the words it opens)
+                if j <= i or (j < n and (getattr(words[j - 1], 'glue', False)
+                                         or j - i > 1 and getattr(words[j - 1], 'keep_next', False))):
                     continue
                 c = ci + cost(i, j, line_no)
                 if c < best[line_no + 1].get(j, INF):

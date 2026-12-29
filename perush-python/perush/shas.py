@@ -259,6 +259,13 @@ def parse_rosh(lines):
             t = t[1:]
         # "הדרן עלך ..." at the end of a perek: a line of its own (the source has it
         # run on, sometimes after a stray 0)
+        # (or a stray 9, or stuck to the word before: "הם:הדרן"; or misspelled: "0רדרן עלך")
+        for k in range(len(t) - 1, -1, -1):
+            g = re.match(r"^(.*?[.:])?\d*[הרד]דרן$", t[k][0])
+            if g and k + 1 < len(t) and norm(t[k + 1][0]) == "עלכ":
+                t[k][0] = "הדרן"
+                if g.group(1):
+                    t.insert(k, [g.group(1), *t[k][1:]])
         h = next((k for k, x in enumerate(t) if x[0].lstrip("0") == "הדרן"), None)
         # (and "סליק מסכת יבמות" at the end of the masechet, run on at its last words)
         if h is None:
@@ -267,6 +274,7 @@ def parse_rosh(lines):
         if h is not None:
             t[h][0] = t[h][0].lstrip("0")
             hadran = [[w, "hadran"] for w, *_ in t[h:]]
+            hadran[-1][0] = hadran[-1][0].rstrip(".:")
             t = t[:h]
         if t:
             simanim[-1]["paras"].append(t)
@@ -4557,10 +4565,17 @@ class Book:
                 ws[0].brk = True
             # the commentator's own הדרן: on its line in the middle (to its end, or to a
             # stop), the rest on a new line
-            q = next((i for i, w in enumerate(ws) if norm(w.text) == "הדרנ"), None)
+            q = hadran_at([[w.text] for w in ws])
+            # ("סליק פירקא" of his at a comment's start: his own words, in place of our הדרן)
+            own = next((i for i in range(min(2, len(ws) - 1)) if norm(ws[i].text) == "סליק"
+                        and norm(ws[i + 1].text) in ("פירקא", "פירקינ")), None)
+            if q is None:
+                q = own
             if q is not None:
                 end = next((i + 1 for i in range(q, min(len(ws), q + 10)) if re.search(r"[.:]$", ws[i].text)), None)
                 end = end or (len(ws) if len(ws) - q <= 10 else q + 4)
+                if q == own:
+                    end = q + 2
                 ws = ws[:q] + centered([w.text.strip(":.") for w in ws[q:end]]) + ws[end:]
                 if end < len(ws):
                     ws[end].brk = True
@@ -6760,7 +6775,11 @@ def load_masechet(root, m, found=None):
     ords = {norm(w) for w in ORDINALS}
     for e in comm:
         t = e["tokens"]
-        if len(t) >= 2 and norm(t[0][0]) == "פרק" and norm(t[1][0]) in ords:
+        # (פרק אחד עשר, שנים עשר ...: its two words as one)
+        if len(t) >= 3 and norm(t[0][0]) == "פרק" and norm(t[2][0]) == "עשר" and norm(t[1][0]) in \
+                {norm(w.split()[0]) for w in ORDINALS if w.endswith(" עשר")} | {"אחד", "שנימ"}:
+            e["tokens"] = t[3:]
+        elif len(t) >= 2 and norm(t[0][0]) == "פרק" and norm(t[1][0]) in ords:
             k = 2
             while k < len(t) and norm(t[k][0]) in ords | {"ואחד", "עשר", "ושנים"}:
                 k += 1
@@ -7576,6 +7595,7 @@ def prepare_masechet(root, m, fix=None):
     if comm and rif:
         _wd = whole_dibbur(comm, rif)
         report.append(f"ב{comm_name} {len(_wd)} דיבורי המתחיל הושלמו לפי לשון הרי\"ף: " + " | ".join(_wd))
+    unnest_refs([e["tokens"] for e in comm])
     # (a stop left alone where a mark before it was taken out: to the word before it)
     def lone_stops(toks, holder=None):
         k = 1
@@ -7609,6 +7629,12 @@ def prepare_masechet(root, m, fix=None):
             if u[0][1] != "gem":
                 u.insert(0, g)
                 rif[j + 1]["dafs"] = [(k + 1 if k else 0, d) for k, d in rif[j + 1]["dafs"]]
+    # (and before the masechet's last הדרן, no Gemara after it: a mark of nothing)
+    if rif and len(rif[-1]["tokens"]) > 1:
+        t = rif[-1]["tokens"]
+        if t[0][1] == "gem" and hadran_at(t) == 1 and len(t) <= 12:
+            t.pop(0)
+            rif[-1]["dafs"] = [(max(0, k - 1), d) for k, d in rif[-1]["dafs"]]
     report.append(f"ברא\"ש {whole_pairs(rosh)} מילים בצמדים שהם מילה אחת (עובד כוכבים) ובלשון הרא\"ש עצמו בקצה הדגשה")
     # (the suspect places, against Rashi's words the entry was compared with and the Rif's
     # passages on the subject, before those are let go)

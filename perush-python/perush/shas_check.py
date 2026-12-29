@@ -542,6 +542,10 @@ def general_checks(rosh, rif, comm, m):
             if part != "comm" and len(body) == 1 and body[0][1] == "label":
                 out.append({"kind": "lone_label", "fixed": False, "where": f"{m} {part}", "text": str(body[0][0])})
             q = hadran_at(toks)
+            # (in the Rosh: a הדרן left inside a siman, not on its own line)
+            if part == "rosh" and q is not None and toks[q][1] != "hadran":
+                out.append({"kind": "hadran", "fixed": False, "where": f"{m} {part}",
+                            "text": " ".join(str(x[0]) for x in toks[max(0, q - 3):q + 8])})
             if part == "rif" and q is not None and (sum(1 for t in toks[:q] if t[1] != "gem") or len(toks) - q > 12):
                 out.append({"kind": "hadran", "fixed": False, "where": f"{m} {part}",
                             "text": " ".join(str(x[0]) for x in toks[max(0, q - 3):q + 8])})
