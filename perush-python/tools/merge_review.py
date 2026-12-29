@@ -4,9 +4,14 @@ check contradicts (tests/comm_bold.txt must stay bold; text_checks 'plain' must 
 import glob, os, re, sys
 D = os.path.join(os.path.dirname(__file__), "..")
 def N(s): return " ".join(re.sub(r'[^\u05d0-\u05ea" ]', "", s).split())
+def near(c, ua, k=4):
+    a, b = c.split(), f" {ua} "
+    k = min(k, len(ua.split()), len(a))
+    return any(f" {' '.join(a[i:i + k])} " in b for i in range(max(1, len(a) - k + 1)))
 must_bold, must_plain = [], []
-for l in open(f"{D}/tests/comm_bold.txt", encoding="utf-8"):
-    if "|" in l and not l.startswith("#"): must_bold.append(N(l.split("|", 1)[1]))
+for part_, f_ in (("comm", "comm_bold.txt"), ("rosh", "rosh_bold.txt")):
+    for l in open(f"{D}/tests/{f_}", encoding="utf-8"):
+        if "|" in l and not l.startswith("#"): must_bold.append((part_, N(l.split("|", 1)[1])))
 for l in open(f"{D}/tests/text_checks.txt", encoding="utf-8"):
     p = [x.strip() for x in l.split("|")]
     if len(p) >= 4 and not l.startswith("#") and p[2] == "plain": must_plain.append((p[1], N(p[3])))
@@ -17,16 +22,13 @@ for l in open(f"{D}/tests/bold_decisions.txt", encoding="utf-8"):
     if len(p) >= 4 and not l.startswith("#"):
         mid = re.search(r"\[\[(.*?)\]\]", p[3])
         user.append((p[0], p[1], p[2], N(mid.group(1) if mid else p[3]), N(p[3].replace("[[", "").replace("]]", ""))))
-def near(c, ua, k=4):
-    a, b = c.split(), f" {ua} "
-    return any(f" {' '.join(a[i:i + k])} " in b for i in range(max(1, len(a) - k + 1)))
 out, skipped = [], []
 for f in sorted(glob.glob(f"{D}/data/review/*_*_[0-9][0-9].txt")):
     for l in open(f, encoding="utf-8"):
         p = [x.strip() for x in l.split("|")]
         if len(p) < 5 or p[2] not in ("plain", "bold") or l.startswith(("?", "#")): continue
         w, c = N(p[3]), N(p[4])
-        bad = (p[2] == "plain" and p[1] == "comm" and any(w in b and (b in c or c in b) for b in must_bold)) or \
+        bad = (p[2] == "plain" and any(bp == p[1] and (f" {w} " in f" {b} " or f" {b} " in f" {w} ") and near(c, b) for bp, b in must_bold)) or \
               (p[2] == "bold" and any(part == p[1] and (w in t or t in w) and (t in c or c in t or t in w) for part, t in must_plain))
         bad = bad or any(um == p[0] and up == p[1] and uw != p[2] and (f" {w} " in f" {ut} " or f" {ut} " in f" {w} ") and near(c, ua)
                          for um, up, uw, ut, ua in user)
