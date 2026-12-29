@@ -75,9 +75,61 @@ def tokens(line, bold_tags=True):
             bold = True
         elif w == "\x02":
             bold = False
+        elif out and re.fullmatch(r"[.,:]+", w) and out[-1][1] != "star" and re.search(r"[א-ת]", out[-1][0]):
+            # (a stop with a space before it in the source, "שאינה שלה :", "וכו'. :": it
+            # belongs to the word, never on the next line alone; the last stop is the one)
+            out[-1][0] = re.sub(r"[.,:]+$", "", out[-1][0]) + w[-1]
         else:
             out.append([w, bold])
     return out
+
+
+def is_hadran(toks, k):
+    """Whether the end of a perek ("הדרן עלך ...", "סליקו להו ...") begins at word k; not the
+    word in the run of the text ("פירושי דלא סליקו ומשום הכי")."""
+    w = norm(str(toks[k][0]))
+    nxt = norm(str(toks[k + 1][0])) if k + 1 < len(toks) else ""
+    return w == "הדרנ" and nxt in ("עלכ", "פרק") or w == "סליקו" and nxt in ("להו", "להונ")
+
+
+def hadran_at(toks):
+    return next((k for k in range(len(toks)) if is_hadran(toks, k)), None)
+
+
+def split_hadran(rif, masechet):
+    """The Rif's own הדרן with the next perek running on after it in one passage ("הדרן עלך
+    מציאת האשה המדיר את אשתו ..."): two passages, so that the perek opens as every perek
+    does. The הדרן ends where the next perek's name (data/perakim.txt) begins."""
+    bare = lambda w: w[1:] if w[:1] == "ו" and len(w) > 3 else w      # (ואלו נערות: אלו נערות)
+    names = [[bare(norm(w)) for w in x.split()] for x in perakim_of(masechet)]
+    out, n, carry = [], 0, []
+    for p in rif:
+        t = p["tokens"] = carry + p["tokens"]
+        if carry:
+            p["dafs"] = [(k + len(carry) if k else 0, d) for k, d in p["dafs"]]
+            carry = []
+        q = hadran_at(t)
+        # (the amud's mark after the הדרן opens the next perek)
+        cut = next((k for k in range(q + 2, min(len(t), q + 12)) if t[k][0] == "(דף"), None) if q is not None else None
+        if q is not None and cut is None:
+            ws = [bare(norm(str(x[0]))) for x in t]
+            for i, nm in enumerate(names[:-1]):
+                if any(ws[a:a + len(nm)] == nm for a in range(q + 2, q + 5)):
+                    nx = names[i + 1]
+                    cut = next((k for k in range(q + 2 + len(nm), min(len(t), q + 12)) if ws[k:k + 1] == nx[:1]), None)
+                    break
+        if cut is None:
+            out.append(p)
+            continue
+        n += 1
+        daf = [d for k, d in p["dafs"] if k <= cut][-1]
+        out.append({**p, "tokens": t[:cut], "dafs": [(k, d) for k, d in p["dafs"] if k < cut]})
+        if len(t) - cut <= 2 and p is not rif[-1]:
+            carry = t[cut:]
+        else:
+            out.append({**p, "tokens": t[cut:], "daf": daf, "dafs": [(0, daf)] + [(k - cut, d) for k, d in p["dafs"] if k > cut]})
+    rif[:] = out
+    return n
 
 
 def read(path):
@@ -150,6 +202,17 @@ def parse_rosh(lines):
             simanim[-1]["paras"].append(t)
         if h is not None:
             simanim[-1]["paras"].append(hadran)
+    # (גמ' or מתני' on a line alone in the source, the siman's number after it: it opens the
+    # words that follow, never a line of its own)
+    for i, x in enumerate(simanim):
+        for q, p in enumerate(x["paras"]):
+            if len(p) == 1 and norm(p[0][0]) in ("גמ", "גמרא", "מתני", "מתניתינ"):
+                nxt = x["paras"][q + 1] if q + 1 < len(x["paras"]) else \
+                    simanim[i + 1]["paras"][0] if i + 1 < len(simanim) and simanim[i + 1]["paras"] else None
+                if nxt is not None and nxt[0][1] != "hadran":
+                    nxt.insert(0, p[0])
+                    x["paras"][q] = []
+        x["paras"] = [p for p in x["paras"] if p]
     return [x for x in simanim if x["paras"]]
 
 
@@ -4198,7 +4261,7 @@ class Book:
                 units.append(hadran_unit(perek[j]))
             ws = self.words(toks, self.st_rif)
             # the Rif's own הדרן: its line in the middle
-            q = next((k for k, t in enumerate(toks) if norm(t[0]) in ("הדרנ", "סליקו")), None)
+            q = hadran_at(toks)
             if q is not None:
                 # (on a line of its own, its own font: not the size of a perek's first word;
                 # where the next perek goes on in the same passage, after its amud's mark,
@@ -4389,7 +4452,7 @@ class Book:
                 return perek_at[j]
             # (the Rif's own הדרן in the passage before)
             ws_ = [t[0] for t in self.rif[j - 1]["tokens"]] if j > 0 else []
-            q_ = next((i for i, w_ in enumerate(ws_) if norm(w_) in ("הדרנ", "סליקו")), None)
+            q_ = hadran_at(self.rif[j - 1]["tokens"]) if j > 0 else None
             return " ".join(ws_[q_:q_ + 6]).split(":")[0].strip(" .") if q_ is not None else None
         pk, said = 0, False
         for k, e in enumerate(self.comm):
@@ -6551,6 +6614,9 @@ def load_masechet(root, m, found=None):
     rif = parse_rif(read(s["rif"])) if s["rif"] else []
     comm = parse_comm(read(s["comm"])) if s["comm"] else []
     report = []
+    _h = split_hadran(rif, m)
+    if _h:
+        report.append(f"ברי\"ף {_h} פרקים שנמשכו מיד אחרי ההדרן קיבלו פתיחה כשאר הפרקים")
     report.append(f"{fix_typos(m, rosh, rif, comm)} טעויות דפוס בטקסט שתוקנו (data/typos.txt)")
     report.append(f"{split_glued_words(rosh, rif, comm, shas_counts(root))} מילים דבוקות שהופרדו (שלאהפילה: שלא הפילה)")
     # (a passage of the Rif whose words are strewn with quotation marks in the middle,
@@ -7002,6 +7068,66 @@ def first_starts(rosh, rif, comm, ndays, al):
     return starts
 
 
+def unnest_refs(lists):
+    """A reference set apart inside a longer one ("(פאה פ"ג משנה ז ועי' (ב"ב קלב.)"): one pair
+    of brackets round the whole, all of it a reference. -> how many."""
+    n = 0
+    for toks in lists:
+        start = None
+        for k, t in enumerate(toks):
+            w = str(t[0])
+            if w.startswith("(") and ")" not in w or w.startswith("(") and start is not None:
+                if start is not None and k - start <= 12:
+                    e = next((q for q in range(k, min(len(toks), k + 6)) if ")" in str(toks[q][0])), None)
+                    if e is not None and str(toks[e][0]).count(")") == 1 and \
+                            not any("(" in str(x[0]) or ")" in str(x[0]) for x in toks[e + 1:e + 8]):
+                        t[0] = w[1:]
+                        for x in toks[start:e + 1]:
+                            x[1] = "src"
+                        n += 1
+                start = k if ")" not in w else None
+            elif ")" in w:
+                start = None
+    return n
+
+
+def whole_dibbur(comm, rif):
+    """The dibbur hamatchil whole: where the source marks only its first word and it goes on
+    with the Rif's own next words ("ואשת | אחי האם" for the Rif's "ואשת אחי האם"), all of them
+    are the dibbur; no stop is put in (Vilna has none there). And a word after the dibbur's own
+    stop is no part of it. -> the dibburim changed."""
+    out = []
+    for e in comm:
+        toks, dl, j = e["tokens"], e.get("dh_len", 0), e.get("para")
+        if not dl or j is None or dl >= len(toks):
+            continue
+        if dl >= 3 and re.search(r"[א-ת]{3}\.$", str(toks[dl - 2][0])) and toks[dl - 1][1] not in ("src", "gem"):
+            e["dh_len"] = dl - 1
+            out.append("-" + " ".join(str(t[0]) for t in toks[:dl]))
+            continue
+        if str(toks[dl - 1][0]).endswith((".", ":")) or toks[dl][1] != "rashi":
+            continue
+        ref = [loose(str(t[0])) for p in rif[max(0, j - 1):j + 2] for t in p["tokens"] if t[1] not in ("gem", "src")]
+        near = lambda a, b: a == b or re.sub("[וי]", "", a) == re.sub("[וי]", "", b) != ""
+        dh = [loose(str(t[0])) for t in toks[:dl] if norm(str(t[0])) not in SKIP_DH and t[1] not in ("gem", "src")]
+        if not dh:
+            continue
+        best = 0
+        for q in range(len(ref) - len(dh)):
+            if ref[q:q + len(dh)] == dh:
+                x = 0
+                while (dl + x < len(toks) and x < 5 and q + len(dh) + x < len(ref) and toks[dl + x][1] == "rashi"
+                       and near(ref[q + len(dh) + x], loose(str(toks[dl + x][0])))):
+                    x += 1
+                    if str(toks[dl + x - 1][0]).endswith((".", ":")):
+                        break
+                best = max(best, x)
+        if best and len(dh) + best >= 3:
+            e["dh_len"] = dl + best
+            out.append(" ".join(str(t[0]) for t in toks[:dl + best]))
+    return out
+
+
 def perek_breaks(rosh, rif, al, masechet=None):
     """Where the perakim begin in the Rif (it has no headings): at the passage of the first
     siman of each perek of the Rosh, or after the Rif's own הדרן. -> ({passage: the הדרן of
@@ -7015,7 +7141,7 @@ def perek_breaks(rosh, rif, al, masechet=None):
         for p in x["paras"]:
             if p and p[0][1] == "hadran" and p[0][0].startswith("הדרן"):
                 hadran[x["perek"]] = " ".join(t[0] for t in p)
-    own = {j + 1 for j, p in enumerate(rif) if any(norm(t[0]) in ("הדרנ", "סליקו") for t in p["tokens"])}
+    own = {j + 1 for j, p in enumerate(rif) if hadran_at(p["tokens"]) is not None}
     # "סליק פירקא" at the head of a passage: the perek ends there (the next begins after it,
     # or in the same passage when more follows)
     slq = set()
@@ -7051,7 +7177,7 @@ def perek_breaks(rosh, rif, al, masechet=None):
             continue
         out[j] = None if j in own else hadran.get(order[k - 1]) or fallback(last, k - 1)
         last = j
-    end = None if any(norm(t[0]) in ("הדרנ", "סליקו") for t in rif[-1]["tokens"]) else hadran.get(order[-1]) or fallback(last, len(order) - 1)
+    end = None if hadran_at(rif[-1]["tokens"]) is not None else hadran.get(order[-1]) or fallback(last, len(order) - 1)
     return out, end
 
 
@@ -7244,6 +7370,7 @@ def prepare_masechet(root, m, fix=None):
         e["tokens"] = daf_before_mishna(set_refs(e["tokens"], e.get("dh_len", 0), here=here, masechet=m, cues=True))
         if e.get("dh_len"):
             e["dh_len"] = set_refs.last_start
+    report.append(f"ב{comm_name} {unnest_refs([e['tokens'] for e in comm])} סוגריים כפולים במראי מקומות אוחדו")
     report.append(f"ב{comm_name} {stray_marks([e['tokens'] for e in comm])} סימני דף שאינם במקומם הפכו להפניה")
     self_refs([e["tokens"] for e in comm], m)
     report.append(f"ב{comm_name} {rashi_after_ref(comm)} מילים אחרי מראה מקום (פסוק, משנה) שאינן לשון רש\"י")
@@ -7325,6 +7452,24 @@ def prepare_masechet(root, m, fix=None):
     apply_decisions(rosh, comm, m)
     report.append(f"{_last} מילים הוחזרו להכרעת הקריאה בעין אחרי כל הכללים")
     issues += marked(rosh, m) + marked_comm(comm, m)
+    if comm and rif:
+        _wd = whole_dibbur(comm, rif)
+        report.append(f"ב{comm_name} {len(_wd)} דיבורי המתחיל הושלמו לפי לשון הרי\"ף: " + " | ".join(_wd))
+    # (גמ' and מתני' that open a paragraph: the label's font, whatever a rule made of them)
+    for x in rosh:
+        for p_ in x["paras"]:
+            k = next((k for k, t in enumerate(p_) if t[1] not in ("gem", "src")), None)
+            if k is not None and norm(str(p_[k][0])) in ("גמ", "גמרא", "מתני", "מתניתינ"):
+                p_[k][1] = "label"
+    # (the amud's mark before the הדרן belongs to the perek that begins there)
+    for j in range(len(rif) - 1):
+        t, u = rif[j]["tokens"], rif[j + 1]["tokens"]
+        if len(t) > 1 and t[0][1] == "gem" and hadran_at(t) == 1 and len(t) <= 12 and u:
+            g = t.pop(0)
+            rif[j]["dafs"] = [(max(0, k - 1), d) for k, d in rif[j]["dafs"]]
+            if u[0][1] != "gem":
+                u.insert(0, g)
+                rif[j + 1]["dafs"] = [(k + 1 if k else 0, d) for k, d in rif[j + 1]["dafs"]]
     report.append(f"ברא\"ש {whole_pairs(rosh)} מילים בצמדים שהם מילה אחת (עובד כוכבים) ובלשון הרא\"ש עצמו בקצה הדגשה")
     # (the suspect places, against Rashi's words the entry was compared with and the Rif's
     # passages on the subject, before those are let go)

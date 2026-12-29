@@ -492,8 +492,11 @@ def general_checks(rosh, rif, comm, m):
     parts = {"rosh": [p for x in rosh for p in x["paras"]], "rif": [p["tokens"] for p in rif],
              "comm": [e["tokens"] for e in comm]}
     for part, lists in parts.items():
-        for toks in lists:
-            depth = 0
+        left = 0
+        for n_, toks in enumerate(lists):
+            # (in the Rif a bracket can go on over a few passages, as a gloss of Vilna's does)
+            depth = left
+            left = 0
             for k, t in enumerate(toks):
                 w = t[0] if isinstance(t[0], str) else ""
                 for ch in w:
@@ -505,6 +508,14 @@ def general_checks(rosh, rif, comm, m):
                     out.append({"kind": "paren", "fixed": False, "where": f"{m} {part}",
                                 "text": " ".join(str(x[0]) for x in toks[max(0, k - 4):k + 4])})
                     depth = 0
+            if depth > 0 and part == "rif" and any(")" in str(t[0]) for p in lists[n_ + 1:n_ + 5] for t in p):
+                bal = 0
+                for t in (t for p in lists[n_ + 1:n_ + 5] for t in p):
+                    bal += str(t[0]).count(")") - str(t[0]).count("(")
+                    if bal > 0:
+                        break
+                if bal > 0:
+                    left, depth = depth, 0
             if depth > 0:
                 out.append({"kind": "paren", "fixed": False, "where": f"{m} {part}",
                             "text": " ".join(str(x[0]) for x in toks[-8:])})
@@ -514,9 +525,26 @@ def general_checks(rosh, rif, comm, m):
         for toks in lists:
             for k in range(1, len(toks)):
                 if toks[k][1] == "src" and norm(str(toks[k - 1][0])) in ("מסכת", "במסכת", "דמסכת", "ממסכת", "למסכת", "ובמסכת") \
+                        and not re.match(r"\((לעיל|לקמן|שם) ", str(toks[k][0])) \
                         and re.match(r"\([א-ת]+( [א-ת]+)? [א-ת]{1,4}[.:]\)", str(toks[k][0])):
                     out.append({"kind": "masechet_ref", "fixed": False, "where": f"{m} {part}",
                                 "text": " ".join(str(x[0]) for x in toks[max(0, k - 3):k + 2])})
+    # (faults of the build once seen by eye, each looked for everywhere: a stop with no word,
+    # a label with nothing after it, a perek running on after its הדרן, a הדרן in mid-sentence)
+    from .shas import hadran_at
+    for part, lists in parts.items():
+        for toks in lists:
+            for k, t in enumerate(toks):
+                if re.fullmatch(r"[.,:]+", str(t[0])) and k and toks[k - 1][1] != "star":
+                    out.append({"kind": "lone_stop", "fixed": False, "where": f"{m} {part}",
+                                "text": " ".join(str(x[0]) for x in toks[max(0, k - 3):k + 2])})
+            body = [t for t in toks if t[1] not in ("gem", "src")]
+            if part != "comm" and len(body) == 1 and body[0][1] == "label":
+                out.append({"kind": "lone_label", "fixed": False, "where": f"{m} {part}", "text": str(body[0][0])})
+            q = hadran_at(toks)
+            if part == "rif" and q is not None and (sum(1 for t in toks[:q] if t[1] != "gem") or len(toks) - q > 12):
+                out.append({"kind": "hadran", "fixed": False, "where": f"{m} {part}",
+                            "text": " ".join(str(x[0]) for x in toks[max(0, q - 3):q + 8])})
     rifw = {}
     for j, p in enumerate(rif):
         rifw[j] = [loose(str(t[0])) for t in p["tokens"]]

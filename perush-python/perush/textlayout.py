@@ -161,6 +161,14 @@ def break_lines(words, base, lh, width_at, y0=0.0, align="justify", tight=1.0):
             nat -= sp + cur.pop().w
             j -= 1
         end = j >= n or getattr(words[j], "brk", False) or getattr(words[j], "line", None) == "center"
+        if (end and len(cur) == 1 and cur[0].text.startswith("(") and lines and not lines[-1].last
+                and lines[-1].align != "center" and len(lines[-1].words) > 3):
+            # (a reference never alone on the last line: the word before it comes with it)
+            p = lines[-1]
+            v = p.words.pop()
+            p.natural -= sp + v.w
+            cur.insert(0, v)
+            nat += sp + v.w
         lines.append(Line(cur, right, w, nat, lh, base, align, end, y))
         y += lh
         i = j
