@@ -1240,6 +1240,7 @@ def name_only_plain(comm):
 BOLD_DECISIONS = os.path.join(os.path.dirname(__file__), "..", "data", "bold_decisions.txt")
 # the decisions of reading every commentary and Rosh line against Rashi / the Rif (merged from
 # data/review/ by tools/merge_review.py, without the ones a permanent check contradicts)
+PULL_HOLE = float(os.environ.get("PULL_HOLE", 14))   # lines of commentary a page may leave empty to keep its comments with their words
 BOLD_REVIEW = os.path.join(os.path.dirname(__file__), "..", "data", "bold_review.txt")
 
 
@@ -4377,6 +4378,12 @@ class Book:
                 if qs:
                     at = self.off[k] + qs[-1] + len(dh) - 1
                     self.c_at[i] = self.c_pmax[i] = at
+                else:
+                    # (its words only further on, after the words of the comments that come
+                    # after it: not its place -- the same words said again later; it goes
+                    # with the comments around it)
+                    self.c_at[i] = None
+                    at = None
             if at is not None:
                 lim = min(lim, at)
         # (in the commentary's order: a comment on a place further on, among comments on
@@ -4703,6 +4710,7 @@ class Book:
             r = self.compose(a, x, cptr)
             r["cnext"] = cptr + r["n"]
             r["forced"] = True
+            r = self.pull_back(a, cptr, r, narrow)
         if not r["at_end"] and r["b"] > a:
             # end the page at the end of a passage (the Rif's colon) when it stays full
             for k in range(self.unit_at(r["b"] - 1), -1, -1):
@@ -4730,6 +4738,56 @@ class Book:
                 x -= 3
         r = self.end_on_line(r)
         # (no commentary under a Rif that widened over the page: never Rif between commentary)
+        return r
+
+    def pull_back(self, a, cptr, r, narrow=None):
+        """A comment on words of page r that finds no room to begin on it (the commentary
+        owed from before fills it): the page ends before those words, at the end of a line
+        -- less of the Rif, so that every comment on the Rif of the page begins on it (and
+        runs on, as in the Gemara of Vilna)."""
+        if r.get("at_end") or r["b"] <= a + 1:
+            return r
+        narrow = narrow or (lambda y: (0, self.W - 2 * (self.cw + self.gap)))
+        cs = [(self.c_at[k], e["c_start"]) for k, e in enumerate(self.comm)
+              if self.c_at[k] is not None and e.get("c_start") is not None]
+        late = [at for at, c0 in cs if a <= at < r["b"] and c0 >= r["cnext"]]
+        if not late:
+            return r
+        y = min(late)
+        ro = not r.get("forced")
+        limit = max(self.hole(r), PULL_HOLE * self.lh_comm)
+        def comp(x):
+            best = None
+            for ro_ in ((True, False) if ro else (False,)):
+                self.runon = ro_
+                q_ = self.compose(a, x, cptr)
+                self.runon = False
+                q_["cnext"] = cptr + q_["n"]
+                if best is None or self.hole(q_) < self.hole(best):
+                    best = q_
+                if self.hole(q_) <= limit:
+                    return q_
+            return best
+        while y > a + 1:
+            q = comp(y)
+            if self.hole(q) > limit:
+                # (less of the Rif would leave a hole: not that way)
+                return r
+            if not any(a <= at < y and c0 >= q["cnext"] for at, c0 in cs):
+                # (the last line of the Rif full: back to the end of the line before)
+                n0 = len(self.text_lines(a, y, narrow)[0])
+                z = y
+                while n0 > 1 and z > a + 1 and len(self.text_lines(a, z - 1, narrow)[0]) == n0:
+                    z -= 1
+                if n0 > 1 and z > a + 1:
+                    q2 = comp(z - 1)
+                    if self.hole(q2) <= limit and not any(a <= at < z - 1 and c0 >= q2["cnext"] for at, c0 in cs):
+                        q = q2
+                q["forced"] = r.get("forced")
+                q["runs_on"] = ro
+                q["pulled"] = True
+                return q
+            y -= 1
         return r
 
     def hole(self, r):
@@ -4780,7 +4838,7 @@ class Book:
                 q["runs_on"] = True
                 r = q
                 break
-        return r
+        return self.pull_back(a, cptr, r)
 
     def page_choices(self, a, cptr, min_text, opens=False):
         """The pages that may begin here, all within the rules: as far as the Rif goes, and
