@@ -47,7 +47,15 @@ for m_, files in {"יבמות": ["רשי/סדר נשים/רשי על יבמות.
     t = " ".join(open(f"{S}/lib/אוצריא/תלמוד בבלי/ראשונים/{f}", encoding="utf-8").read() for f in files)
     other[m_] = " " + N(re.sub(r"<[^>]*>", " ", t)) + " "
 ok, doubt = [], []
+# (a misprint the second reading settled with its evidence: no longer the editor's)
+settled = set()
+for f in glob.glob(f"{D}/data/review/ספק_הכרעה_*.txt"):
+    for l in open(f, encoding="utf-8"):
+        p = [x.strip() for x in l.split("|")]
+        if not l.startswith(("?", "#")) and len(p) >= 6 and p[2] == "typo":
+            settled.add((p[0], p[1], N(p[3])))
 for f in sorted(glob.glob(f"{D}/data/review/*_*_[0-9][0-9].txt")):
+    second = "ספק_הכרעה" in f
     for l in open(f, encoding="utf-8"):
         sure = not l.startswith("?")
         p = [x.strip() for x in l.lstrip("? ").split("|")]
@@ -55,7 +63,11 @@ for f in sorted(glob.glob(f"{D}/data/review/*_*_[0-9][0-9].txt")):
             continue
         m_, part, wrong, right, ctx = p[0], p[1], p[3], p[4], p[5]
         why = None
-        if wrong.startswith("(") or not right or right == wrong:
+        if sure and second:
+            why = "הכרעה בקריאה שנייה"
+        elif (m_, part, N(wrong)) in settled:
+            continue
+        elif wrong.startswith("(") or not right or right == wrong:
             why = None
         elif wrong.replace(" ", "") == right.replace(" ", ""):
             why = "רווח"
