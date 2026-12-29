@@ -1240,6 +1240,9 @@ def name_only_plain(comm):
 BOLD_DECISIONS = os.path.join(os.path.dirname(__file__), "..", "data", "bold_decisions.txt")
 # the decisions of reading every commentary and Rosh line against Rashi / the Rif (merged from
 # data/review/ by tools/merge_review.py, without the ones a permanent check contradicts)
+BIG_HOLE = 0.10     # of the page's height: a hole up to here is let be, a bigger one costs (the user: up to 17% is fine)
+COMMIT = int(os.environ.get("COMMIT", 6))
+WIDE_BEAM = int(os.environ.get("WIDE_BEAM", 8))
 PULL_HOLE = float(os.environ.get("PULL_HOLE", 14))   # lines of commentary a page may leave empty to keep its comments with their words
 BOLD_REVIEW = os.path.join(os.path.dirname(__file__), "..", "data", "bold_review.txt")
 
@@ -4542,7 +4545,13 @@ class Book:
         """The commentary cws as short as it goes: in the top block, then beside the Rif,
         no lower than limit. -> (cols, height, top block height) or None."""
         top = self.ktop * self.lh_comm
-        for rows in range(0, int(self.H // self.lh_comm) + 1):
+        # (fewer rows than the bare width of the words needs are not tried)
+        sp = space(self.st_comm) * COMM_TIGHT
+        need, lo = sum(w.w for w in cws) + sp * len(cws), 0
+        room = lambda k: 2 * (min(k, self.ktop + 1) * self.wide + max(0, k - self.ktop - 1) * self.cw + k * (sp + 0.02))
+        while room(lo) < need and lo <= int(self.H // self.lh_comm):
+            lo += 1
+        for rows in range(lo, int(self.H // self.lh_comm) + 1):
             h = rows * self.lh_comm
             if h > min(limit, self.H) + EPS:
                 return None
@@ -4896,9 +4905,13 @@ class Book:
                 r2["loose"] = True
                 r2["lag_ok"] = True
                 out.append(r2)
-        if first["at_end"] or first.get("forced") or first["b"] <= a:
+        if first["at_end"] or first["b"] <= a:
             return out
-        seen = {(first["b"], first["cnext"])}
+        if self.wide_search:
+            out += self.line_choices(a, cptr, first, min_text)
+        if first.get("forced"):
+            return out
+        seen = {(q["b"], q["cnext"]) for q in out}
         k = self.unit_at(first["b"] - 1)
         tried = 0
         while k >= 0 and tried < 2:
@@ -4919,23 +4932,55 @@ class Book:
                 out.append(q)
         return out
 
+    wide_search = False     # layout_rif: a window with a big hole is tried again, with line_choices
+
+    def line_choices(self, a, cptr, first, min_text, keep=5):
+        """Other ends for the page, line by line, a little before and after the usual one:
+        only full pages with every comment on the page of its words. So a page before a hole
+        may take a line or two less or more, and the hole after it closes."""
+        got, line = {}, max(1, round((first["b"] - a) / max(1, len(first["text"]))))
+        for x in range(max(a + 1, first["b"] - 9 * line), min(self.total - 1, first["b"] + 5 * line) + 1, max(1, line // 2)):
+            for ro in (False, True):
+                self.runon = ro
+                q = self.compose(a, x, cptr)
+                self.runon = False
+                if not q["text"] or q["th"] > self.H + EPS or q["total"] > self.H + EPS:
+                    continue
+                if not ro and not q["fits"]:
+                    continue
+                if ro:
+                    q["cnext"] = cptr + q["n"]
+                    q["runs_on"] = True
+                else:
+                    q = self.end_on_line(q)
+                last = q["text"][-1]
+                if q["cnext"] <= cptr and cptr < len(self.cwords) and self.c_until(q["b"]) > cptr:
+                    continue
+                if getattr(last, "cut", False) and last.natural < last.width * 0.85:
+                    continue
+                if q["th"] - q.get("t0", 0.0) < min_text or self.hole(q) > 2 * self.lh_comm:
+                    continue
+                key = (q["b"], q["cnext"])
+                if key in got or key == (first["b"], first["cnext"]) or self.misplaced(a, cptr, q):
+                    continue
+                got[key] = q
+        qs = [got[k] for k in sorted(got)]
+        if len(qs) > keep:
+            qs = [qs[round(i * (len(qs) - 1) / (keep - 1))] for i in range(keep)]
+        return qs
+
     def misplaced(self, a, cptr, r):
         """How many comments the page r (from word a of the Rif and cptr of the commentary)
         puts away from the page of their words: a comment on its words left for a later
         page, or a comment printed here on words of a later page."""
-        n = 0
         b, cn = r["b"], r["cnext"]
         if r.get("at_end"):
             return 0
-        for k, e in enumerate(self.comm):
-            at, c0 = self.c_at[k], e.get("c_start")
-            if at is None or c0 is None:
-                continue
-            if a <= at < b and c0 >= cn:
-                n += 1
-            elif cptr <= c0 < cn and at >= b:
-                n += 1
-        return n
+        if getattr(self, "_mis_of", None) is not self.c_at:
+            self._mis = [(at, e["c_start"]) for at, e in zip(self.c_at, self.comm)
+                         if at is not None and e.get("c_start") is not None]
+            self._mis_of = self.c_at
+        return sum(1 for at, c0 in self._mis if (a <= at < b and c0 >= cn) or (at >= b and cptr <= c0 < cn))
 
     def progress(self, a, cptr):
         """How much of the Rif and its commentary is set, by the room they take."""
@@ -4946,7 +4991,7 @@ class Book:
         the rules are tried (each page as far as it goes, or ending a passage or two sooner),
         the one that sets the most of the text in them is kept, and the next ten follow."""
         self.rif_flow(units)
-        pages, a, cptr, guard = [], 0, 0, 0
+        pages, a, cptr, guard, memo = [], 0, 0, 0, {}
         min_text = 3 * self.lh_rif
         # the room a word of each takes (its width times its line's height), on average
         rw = sum(w.w for u in self.units for w in u.words) / max(1, self.total)
@@ -4962,9 +5007,21 @@ class Book:
                 pages.append(self.finish(r))
                 cptr = r["cnext"]
                 continue
-            # (a, cptr, pages so far in the window)
-            states = [(a, cptr, [])]
-            for _ in range(window):
+            def cost(st):
+                """comments away from their words; then room left empty beyond a few lines"""
+                big = [max(0.0, self.hole(q) / self.H - BIG_HOLE) for q in st[2] if not q.get("at_end")]
+                return sum(q.get("misplaced", 0) for q in st[2]), round(sum(x * x for x in big), 4)
+
+            def choices(sa, sc, opens):
+                k = (sa, sc, self.wide_search)
+                if k not in memo:
+                    memo[k] = self.page_choices(sa, sc, min_text, opens=opens)
+                return memo[k]
+
+            def search(beam):
+              # (a, cptr, pages so far in the window)
+              states = [(a, cptr, [])]
+              for _ in range(window):
                 nxt = []
                 for sa, sc, path in states:
                     if sa >= self.total:
@@ -4974,7 +5031,7 @@ class Book:
                     # opening; a page after one whose comments waited must catch up)
                     n = len(pages) + len(path)
                     prev_lag = bool(path) and path[-1].get("lag_ok") or (not path and pages and pages[-1].get("lag_ok"))
-                    for r in self.page_choices(sa, sc, min_text, opens=(n % 2 == 1 and not prev_lag)):
+                    for r in choices(sa, sc, n % 2 == 1 and not prev_lag):
                         if prev_lag and r["cnext"] < self.c_until(r["b"]) and not r["at_end"]:
                             continue
                         r.setdefault("misplaced", self.misplaced(sa, sc, r))
@@ -4983,18 +5040,27 @@ class Book:
                 best = {}
                 for st in nxt:
                     key = (st[0], st[1])
-                    if key not in best or len(st[2]) < len(best[key][2]):
+                    if key not in best or (cost(st), len(st[2])) < (cost(best[key]), len(best[key][2])):
                         best[key] = st
                 # (first the fewest comments away from the page of their words, as the user
                 # asked: then the furthest on)
-                bad = lambda st: sum(q.get("misplaced", 0) for q in st[2])
-                states = sorted(best.values(), key=lambda st: (bad(st), -self.progress(st[0], st[1])))[:beam]
+                states = sorted(best.values(), key=lambda st: (cost(st), -self.progress(st[0], st[1])))[:beam]
                 if all(st[0] >= self.total for st in states):
                     break
+              return states
+            self.wide_search = False
+            states = search(beam)
+            if cost(states[0]) > (0, 0.0):
+                self.wide_search = True
+                more = search(WIDE_BEAM)
+                self.wide_search = False
+                if cost(more[0]) < cost(states[0]):
+                    states = more
             path = states[0][2]
-            for r in path:
+            done = path if states[0][0] >= self.total else path[:COMMIT]
+            for r in done:
+                a, cptr = r["b"], r["cnext"]
                 pages.append(self.finish(r))
-            a, cptr = states[0][0], states[0][1]
         return pages
 
     def fill_below(self, r):
