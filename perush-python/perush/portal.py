@@ -629,6 +629,8 @@ def vilna_page(w, h, items, foot_title, foot_lines, dedication=(), margin=18.0):
                 st = fit(Style(TITLE_FONT, it[2], True), it[1], w_in)
                 y += st.size * 1.45
                 ops.append(("text", y, it[1], st))
+            elif it[0] == "gap":
+                y += it[1]
             else:
                 y += 18
                 ops.append(("div", y - 4, None, None))

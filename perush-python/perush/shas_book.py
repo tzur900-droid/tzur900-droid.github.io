@@ -141,12 +141,15 @@ DEDICATION = ("הספר עומד ועוצב בסיוע ומימון", "אבנר 
               "זכות התורה תעמוד להם ולבני משפחותיהם עד עולם")
 
 
+EDITION = "מהדורא תניניא"      # small, on every title page
+
+
 def gate(pw, ph, items, foot_title="", foot_lines=()):
-    """A title page drawn after the gate of the Oz Vehadar Shas (design.gate_page), with
-    the dedication at its foot."""
-    from . import design
+    """A title page on the gate of the Vilna Shas (portal.vilna_page), as the user chose,
+    with the dedication at its foot."""
+    from . import portal
     p = Page(pw, ph)
-    p.paint = [design.gate_page(pw, ph, items, foot_title, list(foot_lines), dedication=DEDICATION)]
+    p.paint = [portal.vilna_page(pw, ph, items, foot_title, list(foot_lines), dedication=DEDICATION)]
     return p
 
 
@@ -164,6 +167,7 @@ def masechet_title(pw, ph, m, info, part):
         items = [("shaded", "הלכות רב אלפס", 60), ("text", "מסכת " + m, 28)]
         if info["comm_name"]:
             items += [("div",), ("text", with_comm(info["comm_name"]), 17)]
+    items += [("gap", 7), ("text", EDITION, 10.5)]
     return gate(pw, ph, items, "ימי הלימוד", [(days, 16)])
 
 
