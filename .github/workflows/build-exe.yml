@@ -40,7 +40,7 @@ jobs:
         working-directory: perush-python
         run: >
           pyinstaller --noconfirm --windowed --name Perush
-          --add-data "fonts;fonts" --add-data "projects;projects"
+          --add-data "fonts;fonts" --add-data "projects;projects" --add-data "images;images"
           --exclude-module tkinter
           main.py
 

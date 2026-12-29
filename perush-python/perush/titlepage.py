@@ -55,6 +55,43 @@ def blank_page(pw, ph):
     return Page(pw, ph)
 
 
+def logo_path():
+    """The publisher's mark (images/logo.png beside the program, or inside the exe)."""
+    import os
+    import sys
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(base, "images", "logo.png")
+
+
+def logo_page(pw, ph, path):
+    """A page with nothing on it but the publisher's mark, in the middle."""
+    from PySide6.QtGui import QImageReader
+    page = Page(pw, ph)
+    size = QImageReader(path).size()
+    if size.width() <= 0 or size.height() <= 0:
+        return page
+    w = min(pw * 0.45, 60 * PT_PER_MM)
+    h = w * size.height() / size.width()
+    page.shapes = [("image", path, (pw - w) / 2, (ph - h) / 2, w, h)]
+    return page
+
+
+def with_end_pages(pages, P):
+    """The book as it is printed: the publisher's mark on a page of its own at the end. In book
+    form that page is the back of the last leaf (a left-hand page), so a blank page comes
+    before it when the book ends on a left-hand page already. P["logoPage"] False: nothing."""
+    import os
+    path = logo_path()
+    if not pages or not P.get("logoPage", True) or not os.path.exists(path):
+        return list(pages)
+    pw, ph = pages[0].width, pages[0].height
+    out = list(pages)
+    if P.get("bookMode") and (len(out) + int(P.get("pageParity") or 0)) % 2 == 0:
+        out.append(blank_page(pw, ph))
+    out.append(logo_page(pw, ph, path))
+    return out
+
+
 def with_list(names):
     """['תרגום אונקלוס', 'רש"י', 'רמב"ן'] -> 'תרגום אונקלוס, רש"י ורמב"ן'"""
     names = [n for n in names if n]

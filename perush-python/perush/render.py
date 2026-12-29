@@ -37,6 +37,15 @@ def draw_line(p, line, x_right, top):
             x -= gap
 
 
+_images = {}
+
+
+def _image(path):
+    if path not in _images:
+        _images[path] = QImage(path)
+    return _images[path]
+
+
 def draw_page(p, page):
     p.setPen(QColor("black"))
     p.setLayoutDirection(Qt.RightToLeft)
@@ -81,6 +90,12 @@ def draw_page(p, page):
             pen.setWidthF(lw)
             p.setPen(pen)
             p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+        elif kind == "image":
+            # a picture (the publisher's mark on the last page), drawn into the box x, y, w, h
+            _, path, x, y, w, h = shape
+            img = _image(path)
+            if not img.isNull():
+                p.drawImage(QRectF(x, y, w, h), img)
         elif kind == "diamond":
             _, cx, cy, r = shape
             p.setPen(Qt.NoPen)

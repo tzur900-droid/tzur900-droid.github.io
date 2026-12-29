@@ -20,6 +20,7 @@ from perush.model import load_project
 from perush.engine import Engine
 from perush.checks import check, summary
 from perush.render import export_pdf
+from perush.titlepage import with_end_pages
 
 SETTINGS = {"pageSize": "custom", "pageW": 120, "pageH": 170, "margin": 10, "gutter": 6, "bookMode": True,
             "mainFont": "Taamey Frank CLM", "mainSize": 12, "lineHeight": 1.3, "noteLineHeight": 1.2,
@@ -42,4 +43,4 @@ json.dump(d, open(pj, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 eng = Engine(load_project(pj)); pages = eng.run()
 err, exc, warn = summary(check(eng, pages))
 print(f"== {book}: {len(pages)} pages, errors {len(err)}, exceptions {len(exc)}, warnings {len(warn)}", flush=True)
-export_pdf(pages, f"{out}/{book}.pdf", book)
+export_pdf(with_end_pages(pages, eng.P), f"{out}/{book}.pdf", book)
