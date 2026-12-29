@@ -6490,6 +6490,18 @@ def square_refs(seqs):
     return n
 
 
+def daf_of(name, word):
+    """Whether the word can be a daf of the masechet: the letters in the order of a number,
+    and not past its last daf."""
+    w = re.sub(r"[^א-ת]", "", word)
+    val = dict(zip("אבגדהוזחטיכלמנסעפצקר", (*range(1, 10), *range(10, 100, 10), 100, 200)))
+    v = [val.get(c) for c in w]
+    if not v or None in v or (w not in ("טו", "טז", "קטו", "קטז") and any(len(str(x)) <= len(str(y)) for x, y in zip(v, v[1:]))):
+        return False
+    last = LAST_DAF.get(name)
+    return last is None or sum(v) <= sum(val[c] for c in last)
+
+
 def set_refs(toks, start=0, here=None, masechet=None, cues=False):
     """The Gemara's amudim and references, as printed by Oz Vehadar: an amud of the
     masechet in square brackets, without "דף" ([נה:], "gem"); a reference to another place
@@ -6710,6 +6722,8 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
             raw = toks[j][0]
             core = raw.rstrip(",;)")
             lab = amud_label(core)
+            if lab and nm and not has_daf and not daf_of(" ".join(nm[0]), core):
+                lab = None       # ("לבשל ביצה קלה.", "למוצאי שבת מיד.": words, not a daf)
             if lab and (nm or has_daf):
                 trail = raw[len(core):]
                 place = list(nm[0]) if nm else []
