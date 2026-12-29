@@ -549,6 +549,16 @@ def general_checks(rosh, rif, comm, m):
             if part == "rif" and q is not None and (sum(1 for t in toks[:q] if t[1] != "gem") or len(toks) - q > 12):
                 out.append({"kind": "hadran", "fixed": False, "where": f"{m} {part}",
                             "text": " ".join(str(x[0]) for x in toks[max(0, q - 3):q + 8])})
+    # (a reference to a daf its masechet does not have)
+    from .shas import LAST_DAF, gem_daf
+    for part, lists in parts.items():
+        for toks in lists:
+            for k, t in enumerate(toks):
+                q = re.match(r"\((.+?) ([א-ת]{1,4}[.:])\)", str(t[0])) if t[1] == "src" else None
+                name = m if q and q.group(1) in ("לעיל", "לקמן") else q.group(1) if q else None
+                if name in LAST_DAF and q.group(2)[:-1] != "שם" and gem_daf(q.group(2)) > gem_daf(LAST_DAF[name] + ":"):
+                    out.append({"kind": "daf_range", "fixed": False, "where": f"{m} {part}",
+                                "text": " ".join(str(x[0]) for x in toks[max(0, k - 4):k + 3])})
     rifw = {}
     for j, p in enumerate(rif):
         rifw[j] = [loose(str(t[0])) for t in p["tokens"]]

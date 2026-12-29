@@ -7231,6 +7231,47 @@ def unnest_refs(lists):
     return n
 
 
+def refs_past_end(rosh, rif, comm, masechet):
+    """A reference to a daf the masechet does not have ("(ערכין פז.)": Arachin ends at לד) was
+    given that name only because it stands near it; the daf is of this masechet. Beside the amud
+    the text is at: its mark ([צו:]); else (לעיל / לקמן). -> what was changed."""
+    out = []
+
+    def one(toks, here, marks):
+        for k, t in enumerate(toks):
+            if t[1] == "gem":
+                here = gem_daf(str(t[0]).strip("[]")) or here
+                continue
+            q = re.match(r"\((.+?) ([א-ת]{1,4}[.:])\)(.*)$", str(t[0])) if t[1] == "src" else None
+            if not q or q.group(1) not in LAST_DAF or q.group(1) == masechet or masechet not in LAST_DAF:
+                continue
+            n = gem_daf(q.group(2))
+            if n is None or n <= gem_daf(LAST_DAF[q.group(1)] + ":") or n > gem_daf(LAST_DAF[masechet] + ":"):
+                continue
+            was = str(t[0])
+            if marks and here is not None and abs(n - here) <= 2:
+                t[0], t[1] = f"[{q.group(2)}]{q.group(3)}", "gem"
+                here = n
+            else:
+                rel = "" if here is None else "לקמן " if n > here else "לעיל "
+                t[0] = f"({rel}{q.group(2)}){q.group(3)}"
+            out.append(f"{was} -> {t[0]}")
+        return here
+
+    at, here = [], None
+    for p in rif or []:
+        here = next((gem_daf(str(t[0]).strip("[]")) for t in p["tokens"][::-1] if t[1] == "gem"), None) or here
+        at.append(here)
+    for e in comm or []:
+        j = e.get("para")
+        one(e["tokens"], at[j] if j is not None and j < len(at) else None, False)
+    here = None
+    for x in rosh:
+        for p in x["paras"]:
+            here = one(p, here, True)
+    return out
+
+
 def whole_dibbur(comm, rif):
     """The dibbur hamatchil whole: where the source marks only its first word and it goes on
     with the Rif's own next words ("ואשת | אחי האם" for the Rif's "ואשת אחי האם"), all of them
@@ -7596,6 +7637,8 @@ def prepare_masechet(root, m, fix=None):
         _wd = whole_dibbur(comm, rif)
         report.append(f"ב{comm_name} {len(_wd)} דיבורי המתחיל הושלמו לפי לשון הרי\"ף: " + " | ".join(_wd))
     unnest_refs([e["tokens"] for e in comm])
+    _rp = refs_past_end(rosh, rif, comm, m)
+    report.append(f"{len(_rp)} הפניות לדף שאין במסכת שנזכרה הוחזרו למסכת זו: " + " | ".join(_rp))
     # (a stop left alone where a mark before it was taken out: to the word before it)
     def lone_stops(toks, holder=None):
         k = 1
