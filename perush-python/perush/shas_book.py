@@ -191,13 +191,15 @@ def front_pages():
     return 2 if os.path.exists(FRONT) else 0
 
 
-def add_front(path, page=B5):
+def add_front(path, volume, page=B5):
     """The editor's signs (and a blank page) before the first page of the file at path."""
     if not front_pages():
         return
     from pypdf import PdfReader, PdfWriter
     w = PdfWriter()
-    w.append(PdfReader(FRONT))
+    # (the page of this volume, that names its commentators: tools/signs_pages.py)
+    own = FRONT.replace(".pdf", f" {heb(volume)}.pdf")
+    w.append(PdfReader(own if os.path.exists(own) else FRONT))
     w.add_blank_page(page[0] * PT_PER_MM, page[1] * PT_PER_MM)
     w.append(PdfReader(path))
     with open(path + ".tmp", "wb") as f:
@@ -339,7 +341,7 @@ def build_shas(root, out_dir, fonts, jobs=4, only=None, log=print):
         name = file_name(ms)
         pages = assemble(ms, books)
         export_pdf(pages, os.path.join(out_dir, name + ".pdf"), name)
-        add_front(os.path.join(out_dir, name + ".pdf"))
+        add_front(os.path.join(out_dir, name + ".pdf"), vol)
         export_pdf([cover_page(ms, len(pages) + front_pages(), vol)], os.path.join(out_dir, "כריכה - " + name + ".pdf"),
                    "כריכה - " + name)
         files.append((name, ms, len(pages) + front_pages()))
