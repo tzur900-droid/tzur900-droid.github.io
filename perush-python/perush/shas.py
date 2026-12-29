@@ -5682,9 +5682,13 @@ class Book:
                     for k, col in enumerate(pg["cols"]):
                         for l in col:
                             if getattr(l, "note", None):
-                                page.marks.append((mr if k == 0 else ml, top + l.y + l.h * 0.72, l.note, mst))
-                                if (k == 0) == (n % 2 == 1):
-                                    taken.append(top + l.y + l.h * 0.72)     # in the outer margin
+                                # (in two short lines, "רי״ף" over "עמ' קסא": far enough from
+                                # the text and from the edge where the page is cut)
+                                for q, t in enumerate(l.note.split(" ", 1)):
+                                    y = top + l.y + l.h * 0.72 + q * mst.size * 1.1
+                                    page.marks.append((mr if k == 0 else ml, y, t, mst))
+                                    if (k == 0) == (n % 2 == 1):
+                                        taken.append(y)     # in the outer margin
             else:
                 for l in pg["text"]:
                     day_box(R - l.right + self.gap / 2 if l.right > 1 else mr, l, sst if l.right > 1 else bst)
@@ -7815,6 +7819,20 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
         for l in pg["text"]:
             for ref in getattr(l, "refs", [l.unit.ref]):
                 para_page.setdefault(ref, n)          # the Rif's own numbering, from א
+    three = lambda ws: [tuple(ws[k:k + 3]) for k in range(len(ws) - 2)]
+    page_threes = [set(three([norm(w.text) for l in pg["text"] for w in l.words if norm(w.text)])) for pg in rif_pages]
+
+    def words_page(i, t):
+        """The page of the Rif where the siman's opening words are, when they are not on the
+        page where its passage begins but by it (a passage that goes on over a page or two)."""
+        if t is None:
+            return None
+        ws = [norm(x[0]) for p in rosh[i]["paras"] for x in p if x[1] not in ("gem", "src", "star", "label")]
+        g = three([w for w in ws if w][:24])
+        score = {k: sum(x in page_threes[k] for x in g) for k in range(max(0, t - 2), min(len(rif_pages), t + 3))}
+        best = max(score, key=lambda k: (score[k], -abs(k - t)))
+        return best if score[best] >= 3 and score[best] > 1.5 * score[t] else t
+
     # in the Rosh's margin, by the line where a siman begins: the page of the Rif where its
     # passage is (when it is not the page named before it)
     last_target = None
@@ -7825,7 +7843,7 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
                 if u.kind != "p" or not u.first or getattr(u, "_noted", False) or not rif:
                     continue
                 u._noted = True
-                t = para_page.get(al[u.ref])
+                t = words_page(u.ref, para_page.get(al[u.ref]))
                 if t is not None and t != last_target:
                     l.note = f"רי״ף עמ' {heb(t + 1)}"
                     last_target = t
