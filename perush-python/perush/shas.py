@@ -8360,6 +8360,13 @@ def prepare_masechet(root, m, fix=None):
     for _x in _nm:
         report.append(f"הגהה שלא נמצא מקומה: {_x}")
         issues.append({"kind": "regress", "where": m, "text": "הגהה שלא נמצא מקומה: " + _x, "fixed": False})
+    # (last of all, so that no rule of Rashi's letters touches them)
+    if comm and rif:
+        _rq, _rqm = rif_quotes(m, comm, rif)
+        if _rq or _rqm:
+            report.append(f"ב{comm_name} {len(_rq)} קטעים ארוכים מלשון הרי\"ף הודגשו: " + " | ".join(_rq))
+        for _x in _rqm:
+            report.append(f"קטע מלשון הרי\"ף שלא הודגש: {_x}")
     return rosh, rif, comm, comm_name, report, issues, al
 
 
