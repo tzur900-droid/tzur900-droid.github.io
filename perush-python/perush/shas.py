@@ -4825,6 +4825,24 @@ class Book:
                 out.append(q)
         return out
 
+    def misplaced(self, a, cptr, r):
+        """How many comments the page r (from word a of the Rif and cptr of the commentary)
+        puts away from the page of their words: a comment on its words left for a later
+        page, or a comment printed here on words of a later page."""
+        n = 0
+        b, cn = r["b"], r["cnext"]
+        if r.get("at_end"):
+            return 0
+        for k, e in enumerate(self.comm):
+            at, c0 = self.c_at[k], e.get("c_start")
+            if at is None or c0 is None:
+                continue
+            if a <= at < b and c0 >= cn:
+                n += 1
+            elif cptr <= c0 < cn and at >= b:
+                n += 1
+        return n
+
     def progress(self, a, cptr):
         """How much of the Rif and its commentary is set, by the room they take."""
         return a * self.rif_unit + cptr * self.comm_unit
@@ -4865,6 +4883,7 @@ class Book:
                     for r in self.page_choices(sa, sc, min_text, opens=(n % 2 == 1 and not prev_lag)):
                         if prev_lag and r["cnext"] < self.c_until(r["b"]) and not r["at_end"]:
                             continue
+                        r.setdefault("misplaced", self.misplaced(sa, sc, r))
                         nxt.append((r["b"], r["cnext"], path + [r]))
                 # the furthest on, the fewest holes; the same place once
                 best = {}
@@ -4872,7 +4891,10 @@ class Book:
                     key = (st[0], st[1])
                     if key not in best or len(st[2]) < len(best[key][2]):
                         best[key] = st
-                states = sorted(best.values(), key=lambda st: -self.progress(st[0], st[1]))[:beam]
+                # (first the fewest comments away from the page of their words, as the user
+                # asked: then the furthest on)
+                bad = lambda st: sum(q.get("misplaced", 0) for q in st[2])
+                states = sorted(best.values(), key=lambda st: (bad(st), -self.progress(st[0], st[1])))[:beam]
                 if all(st[0] >= self.total for st in states):
                     break
             path = states[0][2]
