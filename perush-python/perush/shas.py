@@ -145,7 +145,9 @@ def near_dibbur(e, rif, start=0):
             y = next((y for y in range(p + 1, min(len(ref), p + 4)) if same(x, ref[y][0])), None)
             if y is not None:
                 p, n = y, n + 1
-        if n >= need:
+        # (without its first word only on three words more: "ובעשירות שלשים יום" is not any
+        # "שלשים יום")
+        if n >= (need if i0 == 0 else max(need, 3)):
             v = (ref[q][1] >= start, n, -(p - q), -q)
             if best is None or v > best[0]:
                 best = (v, ref[q][1], ref[min(p, q + 3)][1])
@@ -5094,6 +5096,9 @@ class Book:
                 # another on the same words after it, at least the first of those new)
                 due = bisect.bisect_left(self.c_pmax, x)
                 first_new = bisect.bisect_left(self.c_pmax, r["b"])
+                # (a comment with no dibbur in the Rif has no page of its own: it may wait)
+                while due > first_new + 1 and self.c_at[due - 1] is None:
+                    due -= 1
                 if n_ <= cptr or (due and starts[due - 1] >= n_ and
                                   (first_new >= len(starts) or starts[first_new] >= n_ or n_ - starts[first_new] < 200)) \
                         or self.hole(q) > 1.5 * self.lh_comm:
@@ -5102,7 +5107,45 @@ class Book:
                 q["runs_on"] = True
                 r = q
                 break
+        if not r["at_end"] and not r.get("forced") and self.hole(r) > 3 * self.lh_comm:
+            r = self.part_beside(a, cptr, r) or r
         return self.pull_back(a, cptr, r)
+
+    def part_beside(self, a, cptr, r):
+        """A page with a hole because the next comment is too long for it, and the Rif would not
+        fit narrow beside all of it: the comment begins on the page, as much of it above and
+        beside the Rif as leaves the Rif room to widen under it down to the foot of the page,
+        and runs on to the next page. Every comment with a dibbur on the page begins on it.
+        -> the page, or None."""
+        starts = [e["c_start"] for e in self.comm]
+        first_new = bisect.bisect_left(self.c_pmax, r["b"])
+        th = r["th"]
+        for x in range(r["b"] + 1, min(self.total - 1, r["b"] + 60) + 1):
+            due = bisect.bisect_left(self.c_pmax, x)
+            while due > first_new + 1 and self.c_at[due - 1] is None:
+                due -= 1
+            lo, hi = max(cptr, starts[due - 1] + 12 if due else cptr), self.c_until(x) - 1
+            best = None
+            while lo <= hi:
+                k = (lo + hi) // 2
+                alt = self.short_layout(a, x, self.cwords[cptr:k], th)
+                if alt is not None and alt[3] <= self.H + EPS:
+                    best, lo = (k, alt), k + 1
+                else:
+                    hi = k - 1
+            if best is None:
+                continue
+            k, (cols, hc, text, th2, t02) = best
+            q = dict(r)
+            q.update(b=x, at_end=False, text=text, th=th2, cols=cols, n=k - cptr, mode="short", total=th2,
+                     req=self.c_until(x), avail=self.c_until(x), hc=hc, t0=t02, T=max(0.0, t02 - self.vgap / 2),
+                     cnext=k, fits=True, runs_on=True)
+            last = text[-1]
+            if self.hole(q) > 1.5 * self.lh_comm or (getattr(last, "cut", False) and last.natural < last.width * 0.85) \
+                    or self.misplaced(a, cptr, q):
+                continue
+            return q
+        return None
 
     def page_choices(self, a, cptr, min_text, opens=False):
         """The pages that may begin here, all within the rules: as far as the Rif goes, and
@@ -7158,7 +7201,7 @@ def unnest_refs(lists):
                 if start is not None and k - start <= 12:
                     e = next((q for q in range(k, min(len(toks), k + 6)) if ")" in str(toks[q][0])), None)
                     if e is not None and str(toks[e][0]).count(")") == 1 and \
-                            not any("(" in str(x[0]) or ")" in str(x[0]) for x in toks[e + 1:e + 8]):
+                            next((str(x[0]) for x in toks[e + 1:e + 60] if re.search("[()]", str(x[0]))), "(").count("("):
                         t[0] = w[1:]
                         for x in toks[start:e + 1]:
                             x[1] = "src"
@@ -7533,6 +7576,24 @@ def prepare_masechet(root, m, fix=None):
     if comm and rif:
         _wd = whole_dibbur(comm, rif)
         report.append(f"ב{comm_name} {len(_wd)} דיבורי המתחיל הושלמו לפי לשון הרי\"ף: " + " | ".join(_wd))
+    # (a stop left alone where a mark before it was taken out: to the word before it)
+    def lone_stops(toks, holder=None):
+        k = 1
+        while k < len(toks):
+            if re.fullmatch(r"[.,:]+", str(toks[k][0])) and toks[k - 1][1] not in ("star", "gem"):
+                toks[k - 1][0] = re.sub(r"[.,:]+$", "", str(toks[k - 1][0])) + toks[k][0][-1]
+                toks.pop(k)
+                if holder and holder.get("dh_len", 0) > k:
+                    holder["dh_len"] -= 1
+                if holder and "dafs" in holder:
+                    holder["dafs"] = [(q - (q > k), d) for q, d in holder["dafs"]]
+            else:
+                k += 1
+    for x in rosh:
+        for p_ in x["paras"]:
+            lone_stops(p_)
+    for p_ in rif + comm:
+        lone_stops(p_["tokens"], p_)
     # (גמ' and מתני' that open a paragraph: the label's font, whatever a rule made of them)
     for x in rosh:
         for p_ in x["paras"]:
