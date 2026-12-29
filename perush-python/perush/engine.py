@@ -1749,7 +1749,7 @@ class Engine:
                     t = " ".join(w.text for w in l.words)
                     if t.startswith("פרשת") or t.startswith("הפטרות"):
                         out.append((t, heb(first + n), 0))
-                    elif t.startswith("הפטרת"):
+                    elif t.startswith("הפטרת") or t.startswith("קריאת"):
                         out.append((t, heb(first + n), 1))
         if sum(1 for e in out if e[2] == 0) < 2 or not self.P.get("toc", True):
             return []

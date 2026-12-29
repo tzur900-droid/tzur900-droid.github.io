@@ -171,6 +171,8 @@ HAFTAROT_SEFARAD = {
 # Torah reading comes from: book -> [(title, parts, marks)]. marks: (book, chapter, verse) ->
 # (before / after, note), where the Sephardi custom (or the Ashkenazi one) begins or ends.
 SPECIAL_TITLE = "הפטרות לשבתות מיוחדות ולמועדים"
+# in a book whose list holds a Torah reading as well (Chanukah, Purim)
+SPECIAL_TITLE_READINGS = "הפטרות וקריאות לשבתות מיוחדות ולמועדים"
 SPECIAL_HAFTAROT = {
     "בראשית": [
         ("הפטרת יום ראשון של ראש השנה", [("שמואל א", 1, 1, 2, 10)], {}),
@@ -178,6 +180,7 @@ SPECIAL_HAFTAROT = {
     ],
     "שמות": [
         ("הפטרת פרשת שקלים", [("מלכים ב", 11, 17, 12, 17)], {("מלכים ב", 12, 1): ("before", "(כאן מתחילים האשכנזים)")}),
+        ("קריאת התורה לפורים", [("שמות", 17, 8, 17, 16)], {}),
         ("הפטרת פרשת החודש", [("יחזקאל", 45, 16, 46, 18)], {("יחזקאל", 45, 18): ("before", "(כאן מתחילים הספרדים)"),
                                                           ("יחזקאל", 46, 15): ("after", "(כאן מסיימים הספרדים)")}),
         ("הפטרת שבת הגדול", [("מלאכי", 3, 4, 3, 24)], {("מלאכי", 3, 24): ("after", "(וחוזרים על פסוק כג)")}),
@@ -200,6 +203,18 @@ SPECIAL_HAFTAROT = {
         ("הפטרת שבת ראש חודש", [("ישעיהו", 66, 1, 66, 24)], {("ישעיהו", 66, 24): ("after", "(וחוזרים על פסוק כג)")}),
         ("הפטרת שבת ערב ראש חודש (מחר חודש)", [("שמואל א", 20, 18, 20, 42)], {}),
         ("הפטרת פרשת פרה", [("יחזקאל", 36, 16, 36, 38)], {("יחזקאל", 36, 36): ("after", "(כאן מסיימים הספרדים)")}),
+        ("קריאת התורה לחנוכה", [("במדבר", 6, 22, 6, 27), ("במדבר", 7, 1, 8, 4)], {
+            ("במדבר", 6, 22): ("before", "(יום ראשון — כאן מתחילים הספרדים)"),
+            ("במדבר", 7, 1): ("before", "(כאן מתחילים האשכנזים)"),
+            ("במדבר", 7, 18): ("before", "(יום שני. בכל יום מהשני עד השביעי הכהן והלוי קוראים את הנשיא של אותו יום, והשלישי"
+                                         " — לאשכנזים בחוץ לארץ קורא את הנשיא של היום הבא, ולספרדים ובארץ ישראל חוזר על הנשיא של אותו יום)"),
+            ("במדבר", 7, 24): ("before", "(יום שלישי)"),
+            ("במדבר", 7, 30): ("before", "(יום רביעי)"),
+            ("במדבר", 7, 36): ("before", "(יום חמישי)"),
+            ("במדבר", 7, 42): ("before", "(יום שישי)"),
+            ("במדבר", 7, 48): ("before", "(יום שביעי)"),
+            ("במדבר", 7, 54): ("before", "(יום שמיני — קוראים עד סוף הקריאה)"),
+        }),
         ("הפטרת שבת חנוכה", [("זכריה", 2, 14, 4, 7)], {}),
         ("הפטרת שבת שנייה של חנוכה", [("מלכים א", 7, 40, 7, 50)], {}),
     ],
@@ -410,14 +425,20 @@ def haftara_lines(name, navi):
     return haftara_part(f"הפטרת {name}", parts, navi, end_mark, start_mark)
 
 
-def special_haftarot(book, navi):
-    """The festival and special-Shabbat haftarot of the book, under a heading of their own.
-    The ones whose book of Nevi'im isn't loaded are left out."""
-    out = []
+def special_haftarot(book, navi, torah=None):
+    """The festival and special-Shabbat haftarot of the book, under a heading of their own,
+    with the Torah readings of the days that have no Shabbat haftara (Chanukah, Purim), taken
+    from the book itself (torah: (chapter, verse) -> text). The ones whose book isn't loaded
+    are left out."""
+    src = dict(navi)
+    if torah:
+        src[book] = torah
+    out, readings = [], False
     for title, parts, marks in SPECIAL_HAFTAROT.get(book, []):
-        if all(b in navi for b, *_ in parts):
-            out += haftara_part(title, parts, navi, marks=marks)
-    return [f"## {SPECIAL_TITLE}"] + out if out else []
+        if all(b in src for b, *_ in parts):
+            out += haftara_part(title, parts, src, marks=marks)
+            readings |= title.startswith("קריאת")
+    return [f"## {SPECIAL_TITLE_READINGS if readings else SPECIAL_TITLE}"] + out if out else []
 
 
 def parse_torah(lines):
@@ -515,7 +536,7 @@ def build(book, verses, comms, parashot, navi=None):
     if len(verses) in ends and navi:
         main.extend(haftara_lines(ends[len(verses)], navi))
     if len(parashot) > 1 and navi:
-        main.extend(special_haftarot(book, navi))
+        main.extend(special_haftarot(book, navi, {(ch, v): text for ch, v, _, text in verses}))
     project = {
         "title": book,
         "main": "\n".join(main),
