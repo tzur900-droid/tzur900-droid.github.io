@@ -1265,6 +1265,9 @@ def bold_decisions(m, comm, rosh=None, path=None):
         return 0, []
     seqs = {"comm": [e["tokens"] for e in comm],
             "rosh": [p for x in (rosh or []) for p in x["paras"]]}
+    # (the commentator's own dibbur hamatchil is never touched: a reader may make it plain only
+    # for want of a way to say "it is the dibbur")
+    dhl = {id(e["tokens"]): e.get("dh_len", 0) for e in comm}
     n_, missing = 0, []
     for line in open(path, encoding="utf-8"):
         if line.startswith("#") or line.count("|") < 4:
@@ -1285,6 +1288,8 @@ def bold_decisions(m, comm, rosh=None, path=None):
                 for r in range(q, q + len(cw) - len(ww) + 1):
                     if tn[r:r + len(ww)] == ww:
                         for k in idx[r:r + len(ww)]:
+                            if part == "comm" and k < dhl.get(id(toks), 0):
+                                continue
                             if toks[k][1] in (False, True, "rashi"):
                                 new = False if what == "plain" else ("rashi" if part == "comm" else True)
                                 if toks[k][1] != new:
