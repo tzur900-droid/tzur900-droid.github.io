@@ -167,14 +167,17 @@ HAFTAROT_SEFARAD = {
     "וזאת הברכה": ("end", "יהושע", 1, 9),
 }
 
-# The haftarot of the festivals and special Shabbatot (and the Torah readings of Chanukah and
-# Purim, which have none on a weekday), printed at the end of the book that is read in synagogue
-# at that time of the year: book -> [(title, parts, marks)]. A part from a book of the Torah other
-# than this one is left out unless that book is loaded with the Nevi"im. marks: (book, chapter,
-# verse) -> (before / after, note), where the Sephardi custom (or the Ashkenazi one) begins or ends.
-SPECIAL_TITLE = "הפטרות לשבתות מיוחדות ולמועדים"
+# The haftarot of the special Shabbatot and days (and the Torah readings of Chanukah and
+# Purim, which have none on a weekday; the festivals are left out), printed at the end of the
+# book that is read in synagogue at that time of the year: book -> [(title, parts, marks)]. A part
+# from a book of the Torah other than this one is left out unless that book is loaded with the
+# Nevi'im. marks: (book, chapter, verse) -> (before / after, note), where the Sephardi custom (or
+# the Ashkenazi one) begins or ends.
+SPECIAL_TITLE = "הפטרות לשבתות מיוחדות"
+# in a book whose list holds days other than Shabbat too (Chanukah, Purim, the fasts)
+SPECIAL_TITLE_DAYS = "הפטרות לשבתות ולימים מיוחדים"
 # in a book whose list holds a Torah reading as well (Chanukah, Purim)
-SPECIAL_TITLE_READINGS = "הפטרות וקריאות לשבתות מיוחדות ולמועדים"
+SPECIAL_TITLE_READINGS = "הפטרות וקריאות לשבתות ולימים מיוחדים"
 # Shabbat Rosh Chodesh and the Shabbat before it come all the year round: in every book
 ROSH_CHODESH = [
         ("הפטרת שבת ראש חודש", [("ישעיהו", 66, 1, 66, 24)], {
@@ -218,37 +221,16 @@ SPECIAL_HAFTAROT = {
         ("הפטרת שבת הגדול", [("מלאכי", 3, 4, 3, 24)], {
             ("מלאכי", 3, 24): ("after", "(וחוזרים על פסוק כג)"),
         }),
-        ("הפטרת יום ראשון של פסח", [("יהושע", 3, 5, 3, 7), ("יהושע", 5, 2, 6, 1), ("יהושע", 6, 27, 6, 27)], {
-            ("יהושע", 5, 2): ("before", "(כאן מתחילים הספרדים)"),
-        }),
-        ("הפטרת יום שני של פסח", [("מלכים ב", 23, 1, 23, 9), ("מלכים ב", 23, 21, 23, 25)], {}),
-        ("הפטרת שבת חול המועד פסח", [("יחזקאל", 36, 37, 37, 14)], {
-            ("יחזקאל", 37, 1): ("before", "(כאן מתחילים האשכנזים)"),
-        }),
-        ("הפטרת שביעי של פסח", [("שמואל ב", 22, 1, 22, 51)], {}),
-        ("הפטרת שמיני של פסח", [("ישעיהו", 10, 32, 12, 6)], {}),
     ],
     "במדבר": ROSH_CHODESH + [
-        ("הפטרת יום ראשון של שבועות", [("יחזקאל", 1, 1, 1, 28), ("יחזקאל", 3, 12, 3, 12)], {}),
-        ("הפטרת יום שני של שבועות", [("חבקוק", 2, 20, 3, 19)], {
-            ("חבקוק", 3, 1): ("before", "(כאן מתחילים הספרדים)"),
-        }),
     ],
     "דברים": ROSH_CHODESH + [
         ("הפטרת שחרית של תשעה באב", [("ירמיהו", 8, 13, 9, 23)], {}),
         ("הפטרת מנחה של תענית ציבור", [("ישעיהו", 55, 6, 56, 8)], {}),
-        ("הפטרת יום ראשון של ראש השנה", [("שמואל א", 1, 1, 2, 10)], {}),
-        ("הפטרת יום שני של ראש השנה", [("ירמיהו", 31, 1, 31, 19)], {}),
         ("הפטרת שבת שובה", [("הושע", 14, 2, 14, 10), ("יואל", 2, 15, 2, 27), ("מיכה", 7, 18, 7, 20)], {
             ("יואל", 2, 15): ("before", "(האשכנזים ממשיכים כאן; הספרדים מדלגים לפסוקי מיכה)"),
             ("מיכה", 7, 18): ("before", "(כאן ממשיכים הספרדים)"),
         }),
-        ("הפטרת שחרית של יום הכיפורים", [("ישעיהו", 57, 14, 58, 14)], {}),
-        ("הפטרת מנחה של יום הכיפורים", [("יונה", 1, 1, 4, 11), ("מיכה", 7, 18, 7, 20)], {}),
-        ("הפטרת יום ראשון של סוכות", [("זכריה", 14, 1, 14, 21)], {}),
-        ("הפטרת יום שני של סוכות", [("מלכים א", 8, 2, 8, 21)], {}),
-        ("הפטרת שבת חול המועד סוכות", [("יחזקאל", 38, 18, 39, 16)], {}),
-        ("הפטרת שמיני עצרת", [("מלכים א", 8, 54, 8, 66)], {}),
     ],
 }
 
@@ -448,19 +430,28 @@ def haftara_lines(name, navi):
 
 
 def special_haftarot(book, navi, torah=None):
-    """The festival and special-Shabbat haftarot of the book, under a heading of their own,
+    """The special-Shabbat and special-day haftarot of the book, under a heading of their own,
     with the Torah readings of the days that have no Shabbat haftara (Chanukah, Purim), taken
     from the book itself (torah: (chapter, verse) -> text). The ones whose book isn't loaded
     are left out."""
     src = dict(navi)
     if torah:
         src[book] = torah
-    out, readings = [], False
+    out, titles = [], []
     for title, parts, marks in SPECIAL_HAFTAROT.get(book, []):
         if all(b in src for b, *_ in parts):
             out += haftara_part(title, parts, src, marks=marks)
-            readings |= title.startswith("קריאת")
-    return [f"## {SPECIAL_TITLE_READINGS if readings else SPECIAL_TITLE}"] + out if out else []
+            titles.append(title)
+    return [f"## {special_title(titles)}"] + out if out else []
+
+
+def special_title(titles):
+    """The heading of the special haftarot of a book, by what they are."""
+    if any(t.startswith("קריאת") for t in titles):
+        return SPECIAL_TITLE_READINGS
+    if all(t.startswith(("הפטרת שבת", "הפטרת פרשת")) for t in titles):
+        return SPECIAL_TITLE
+    return SPECIAL_TITLE_DAYS
 
 
 def parse_torah(lines):

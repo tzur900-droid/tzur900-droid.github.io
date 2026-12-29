@@ -1730,7 +1730,7 @@ class Engine:
         return pages
 
     def opens_page(self, it):
-        """A heading that begins a new page: a parasha, or the haftarot of the festivals."""
+        """A heading that begins a new page: a parasha, or the special haftarot."""
         if it["type"] != "h":
             return False
         if it["noComm"]:

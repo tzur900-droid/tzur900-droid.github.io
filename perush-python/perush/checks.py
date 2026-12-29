@@ -145,7 +145,7 @@ def check(eng, pages):
 
 
 def opens_section(pg, top=80):
-    """Whether the page begins with a parasha (or the haftarot of the festivals)."""
+    """Whether the page begins with a parasha (or the special haftarot)."""
     hs = section_headings(pg)
     return bool(hs) and hs[0][1] < top
 
