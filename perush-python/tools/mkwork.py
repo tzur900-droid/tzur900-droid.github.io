@@ -1,4 +1,7 @@
-import pickle,re,sys
+"""The parts for the reading by eye of a masechet: python3 mkwork.py ברכות שבת
+From $S/new/prep_<m>.pkl to $S/work/<m>_rosh_NN.txt, <m>_comm_NN.txt, <m>_rif_NN.txt (the Rif
+to be read for errors of print too), and <m>_rashi.txt, <m>_rif.txt to look things up in."""
+import os,pickle,re,sys
 sys.path.insert(0,'/home/user/tzur900-droid.github.io/perush-python')
 from perush import shas
 S='/tmp/claude-0/s/185948178297/scratchpad'
@@ -11,9 +14,10 @@ def mark(toks,val):
         elif t[1] in val: out.append('*'+w)
         else: out.append(w)
     return ' '.join(out)
-for m in ['יבמות','כתובות']:
-    rosh,rif,comm,cn,al=pickle.load(open(f'{S}/prep_{m}.pkl','rb'))
-    R=shas.parse_rashi(shas.read(f'{S}/lib/אוצריא/תלמוד בבלי/ראשונים/רשי/סדר נשים/רשי על {m}.txt'))
+os.makedirs(f'{S}/work',exist_ok=True)
+for m in sys.argv[1:]:
+    rosh,rif,comm,cn,al=pickle.load(open(f'{S}/new/prep_{m}.pkl','rb'))
+    R=shas.parse_rashi(shas.read(next(x for x in shas.sources(f'{S}/lib',m)['rashi'] if x) if isinstance(shas.sources(f'{S}/lib',m)['rashi'],(list,tuple)) else shas.sources(f'{S}/lib',m)['rashi']))
     # commentary chunks
     chunks=[];cur=[];words=0
     for i,e in enumerate(comm):
@@ -45,3 +49,15 @@ for m in ['יבמות','כתובות']:
                 si,pi=flat[k]; f.write(f'[{k}] (רי"ף {al[k] if k<len(al) else None}) פרק {rosh[si]["perek"]} סימן {rosh[si]["num"]}: {mark(rosh[si]["paras"][pi],(True,))}\n')
     with open(f'{S}/work/{m}_rif.txt','w') as f:
         for j,p in enumerate(rif): f.write(f'[{j}] דף {p["daf"]}: {" ".join(str(t[0]) for t in p["tokens"])}\n')
+    # the Rif in parts, to be read for errors of print
+    chunks=[];cur=[];words=0
+    for j,p in enumerate(rif):
+        cur.append(j); words+=len(p['tokens'])
+        if words>9000: chunks.append(cur);cur=[];words=0
+    if cur: chunks.append(cur)
+    for c,idx in enumerate(chunks):
+        with open(f'{S}/work/{m}_rif_{c+1:02d}.txt','w') as f:
+            f.write(f'# {m} - רי"ף - חלק {c+1}. לקריאת טעויות דפוס\n\n')
+            for j in idx: f.write(f'[{j}] דף {rif[j]["daf"]}: {" ".join(str(t[0]) for t in rif[j]["tokens"])}\n')
+    n=lambda k: len([x for x in os.listdir(f'{S}/work') if x.startswith(f'{m}_{k}_')])
+    print(m,'רא"ש',n('rosh'),'פירוש',n('comm'),'רי"ף',n('rif'))
