@@ -69,6 +69,9 @@ for f in sorted(glob.glob(f"{D}/data/review/*_*_[0-9][0-9].txt")):
             continue
         m_, part, wrong, right, ctx = p[0], p[1], p[3], p[4], p[5]
         why = None
+        if "_ידני_" in f and sure and (wrong[:1] in "([" or right[:1] in "(["):
+            refs.append(" | ".join(p[:6]))      # (references the editor's own reading settled)
+            continue
         if p[0] not in ("יבמות", "כתובות"):
             # (from volume א on: the reader gives the source of each on the line after it, and
             # the main reader has gone over them; what has none is our own conjecture, in {}.

@@ -1612,7 +1612,8 @@ def ref_decisions(m, rosh, rif, comm, path=REF_REVIEW):
                     tail = re.search(r"[)\]]([.:,;]*)$", str(toks[b - 1][0]))
                     new = right + (tail.group(1) if tail and kind else "")
                     toks[a:b] = [[new, kind] + list(toks[a][2:])] if kind else \
-                        [[w, "src" if w.startswith("(") else "gem" if w.startswith("[") else False] for w in new.split()]
+                        [[w, "src" if w.startswith("(") else "gem" if w.startswith("[") else False]
+                         for w in re.findall(r"\([^)]*\)[.:,;]*|\S+", new)]
                     n += 1
                     found = True
                     break
@@ -4287,9 +4288,10 @@ class Book:
         # (and narrowed to 88% of its width, less spread, as the user chose)
         rashi = Style("Mekorot Rashi Narrow", st.size * 0.9) if os.environ.get("RASHI_SCRIPT", "1") == "1" \
             else Style("Frank Ruhl Libre Medium", st.size)
-        # (מתני' and גמ' opening a dibbur of the commentary: as large as the dibbur, not as the
-        # Rif's -- large, it stood out for no reason, as the user found)
-        clab = Style(RIF_FONT, st.size * 1.25, True)
+        # (מתני' and גמ' where the commentary comes to a Mishna or to its Gemara: great, as in the
+        # Rif and in the Vilna commentary, as the user asked; not where they are said in the
+        # course of a comment, or in a dibbur that says them)
+        clab = Style(RIF_FONT, st.size * 1.6, True)
         out = []
         for t in toks:
             w, bold = t[0], t[1]
@@ -5576,6 +5578,11 @@ class Book:
                         l.y = t0 + (l.y - t0) * f
                         l.h *= f
         if r["mode"] == "long":
+            # (the space left at the bottom goes to all the lines of the page alike, so that no
+            # part of it stands out, as the user asked; only what is too much for that to the
+            # lines under the Rif)
+            if not last:
+                self.open_page(r, 0.0, 0.04)
             if r["text"]:
                 together([[l for l in c if l.y >= lim - EPS] for c in r["cols"]], self.H, self.lh_comm * 1.5)
             else:
@@ -6045,6 +6052,7 @@ def perakim():
     return _PERAKIM
 
 
+PEREK_AFTER = {skel(w) for w in ("בגיטין", "בקידושין", "בקדושין", "דקדושין", "דקידושין", "דגיטין", "קמא", "בתרא")}
 PEREK_WORDS = {skel(w) for w in ("פרק", "בפרק", "ובפרק", "דפרק", "פ'", "בפ'", "ובפ'", "דפ'", "ריש", "בריש", "סוף", "בסוף", "שלהי", "בשלהי")}
 
 
@@ -6070,8 +6078,13 @@ def perek_named(out, most=8):
                 continue
             if i + n < len(words) - 3:
                 continue
-            if best is None or n > best[0]:
-                best = (n, ms)
+            # ("פרק האשה שלום" is not the "האשה" of Pesachim)
+            if n == 1 and key[0] in (skel("האשה"), skel("האומר"), skel("השואל")) and i + n < len(words) and \
+                    words[i + n] not in PEREK_AFTER and not raw[i + n].startswith("ד"):
+                continue
+            rank = (n, got == list(key))
+            if best is None or rank > best[0]:
+                best = (rank, ms)
     return best[1] if best else None
 
 
@@ -6389,6 +6402,46 @@ def split_glued(toks):
         else:
             out.append(t)
     return out
+
+
+_NUM = r"[א-ת]{1,4}(?:[\"'׳״][א-ת]?)*[.:]?"
+SQUARE_REF = re.compile(
+    r"^(?:(?:ריש|סוף|בריש|בסוף|דף|בדף|כאן|שם|זה|ע\"ל|ועי'|וע\"ש|כן פסק|כ\"כ|שהביאו|ד?גמרא)\s+)*"
+    r"(?:[בד]?פרק(?:ין)?\b|[בד]?פירקין|[בד]?פרקין|[בד]?פ[\"'][א-ת]?|[דב]?ירושלמי|[בד]?תוספתא|[בד]?ערך\b|"
+    r"ה[\"'][א-ת]|הלכה\s+" + _NUM + r"(?:\s|$)|הל['\"]\s?[א-ת]|[בד]?סימן\s+" + _NUM + r"(?:\s|$)|[בד]?סי'\s+\S+|"
+    r"(?:הרי\"ף|הר\"ן|בר\"ן|ברי\"ף)\s|כאן$|גיטין פ|ר\"ה פ)|^שם$|^מ\"ב ו$|^(?:ב?דף)\s+" + _NUM)
+
+
+def square_refs(seqs):
+    """A reference the edition gives in square brackets, "[פרק ו דכתובות הלכה ג]", "[שם]",
+    "[סי' קיד]": in round ones and small, as every reference in the book (the square are for
+    words of the text, and [נה:] for the Gemara's amud). In place. -> how many."""
+    n = 0
+    for toks in seqs:
+        k = 0
+        while k < len(toks):
+            w = str(toks[k][0])
+            if not w.startswith("[") or toks[k][1] == "gem":
+                k += 1
+                continue
+            e = next((q for q in range(k, min(len(toks), k + 14)) if "]" in str(toks[q][0])), None)
+            if e is None:
+                k += 1
+                continue
+            text = " ".join(str(t[0]) for t in toks[k:e + 1])
+            inner, _, tail = text[1:].partition("]")
+            if SQUARE_REF.search(inner) and re.fullmatch(r"[.,:;]*", tail):
+                # ("דף נג." and "דף צח א": without the word דף, the amud by its mark)
+                g = re.fullmatch(r"דף ([א-ת]{1,4})(?: ([אב])|([.:]))", inner)
+                if g:
+                    inner = g.group(1) + (g.group(3) or {"א": ".", "ב": ":"}[g.group(2)])
+                ws = f"({inner}){tail}".split()
+                toks[k:e + 1] = [[x, "src"] for x in ws]
+                n += 1
+                k += len(ws)
+            else:
+                k = e + 1
+    return n
 
 
 def set_refs(toks, start=0, here=None, masechet=None, cues=False):
@@ -6865,6 +6918,114 @@ def fix_typos(m, rosh, rif, comm, path=TYPOS):
     return n
 
 
+def page_seams(rif, most=12):
+    """The digital Rif gives a page's last words again at the head of the next page ("וכן הלכתא:"
+    ends כב: and opens כג., in the Vilna print it is there once): two words or more, the same at
+    both sides of a page's turn, are left once, where the page turned to has them. One word is left
+    ("הן | הן פירי פירות" is the text). In place. -> [the words]."""
+    out = []
+    for j in range(len(rif) - 1):
+        a, b = rif[j]["tokens"], rif[j + 1]["tokens"]
+        if rif[j]["dafs"][-1][1] == rif[j + 1]["daf"]:
+            continue
+        A, B = [norm(t[0]) for t in a], [norm(t[0]) for t in b]
+        n = next((n for n in range(min(most, len(A) - 1, len(B)), 1, -1) if A[-n:] == B[:n]), 0)
+        if n:
+            out.append(f"{rif[j + 1]['daf']} " + " ".join(t[0] for t in a[-n - 2:]))
+            del a[-n:]
+            # (the sentence goes on over the turn: one passage, as wherever a page turns in one)
+            rif[j + 1]["dafs"] = rif[j]["dafs"] + [(k + len(a), d) for k, d in rif[j + 1]["dafs"]]
+            rif[j + 1]["daf"] = rif[j]["daf"]
+            rif[j + 1]["tokens"] = a + b
+            rif[j]["tokens"] = []
+    rif[:] = [p for p in rif if p["tokens"]]
+    return out
+
+
+COMM_JOIN = os.path.join(os.path.dirname(__file__), "..", "data", "comm_join.txt")
+
+
+def join_comments(m, comm, path=COMM_JOIN):
+    """Two entries of the commentary that are one, cut in the digital text after the dibbur
+    ("דאמר מר אם מתו וכו':" | "מתני' בעבדי צאן ברזל:"): masechet | the dibbur | how the rest begins.
+    The rest is joined to it, its first words no dibbur of their own. -> (joined, not found)."""
+    if not os.path.exists(path):
+        return 0, []
+    n, missing = 0, []
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#") or line.count("|") < 2:
+            continue
+        mm, one, two = [x.strip() for x in line.split("|")[:3]]
+        if mm != m:
+            continue
+        w1, w2 = [norm(x) for x in one.split()], [norm(x) for x in two.split()]
+        for k in range(len(comm) - 1):
+            a, b = comm[k]["tokens"], comm[k + 1]["tokens"]
+            if [norm(t[0]) for t in a] == w1 and [norm(t[0]) for t in b[:len(w2)]] == w2:
+                a[-1][0] = re.sub(r"[.,:]*$", ".", a[-1][0])
+                a.extend([t[0], False] + list(t[2:]) for t in b)
+                del comm[k + 1]
+                n += 1
+                break
+        else:
+            missing.append(line.strip())
+    return n, missing
+
+
+def other_sugyot(rif, m, reach=8):
+    """For each passage of the Rif, the places in other masechtot it or the passages about it
+    name ("(נדה מז.)", "(גיטין דף יח:)"): [{(masechet, amud)}], where the sugya it brings may be."""
+    names = sorted((n for n in BAVLI if n != m), key=len, reverse=True)
+    pat = re.compile(r"(?<![א-ת])[בדו]?(" + "|".join(re.escape(n) for n in names) + r")\s+(?:פ\S+\s+)?(?:דף\s+)?([א-ת]{1,4}(?:[.:]|\s+ע?[\"']?[אב](?![א-ת])))")
+    own = []
+    for p in rif:
+        got = set()
+        for x in pat.finditer(" ".join(str(t[0]) for t in p["tokens"])):
+            lab = amud_label(x.group(2))
+            n = gem_daf(lab) if lab else None
+            if n is not None:
+                name = {"ב\"ק": "בבא קמא", "ב\"מ": "בבא מציעא", "ב\"ב": "בבא בתרא", "ע\"ז": "עבודה זרה",
+                        "נידה": "נדה", "קדושין": "קידושין", "ערובין": "עירובין"}.get(x.group(1), x.group(1))
+                if name != m:
+                    got.add((name, n))
+        own.append(got)
+    return [set().union(*own[max(0, j - reach):j + reach + 1]) for j in range(len(own))]
+
+
+_RASHI_OF = {}
+
+
+def other_rashi(root, m, rif, e, refs, far=12):
+    """Rashi of another masechet on the sugya of it the Rif brings: his comments near the place
+    named whose dibbur is the entry's and is in the Rif's passage."""
+    j = e.get("para")
+    if j is None or not refs[j]:
+        return []
+    dh = [stem2(w) for w in dh_words(e)]
+    if not dh:
+        return []
+    text = " " + " ".join(stem2(w) for w in lseq(rif[j]["tokens"])[0]) + " "
+    out = []
+    for name in {n for n, _ in refs[j]}:
+        if name not in _RASHI_OF:
+            src = sources(root, name)["rashi"]
+            _RASHI_OF[name] = parse_rashi(read(src[0])) if src else []
+            for x in _RASHI_OF[name]:
+                x["id"] = f"{name} {x['id']}"      # (never one of this masechet's)
+        for x in _RASHI_OF[name]:
+            if not any(n == name and abs(x["amud"] - a) <= far for n, a in refs[j]):
+                continue
+            xd = [stem2(w) for w in x["dh"]]
+            L = min(len(xd), len(dh), 3)
+            if not L or (L == 1 and (len(xd) != len(dh) or len(xd[0]) < 3)):
+                continue
+            same = xd[:L] == dh[:L] or any(dh[o:o + L] == xd[:L] for o in range(len(dh) - L + 1)) \
+                or any(xd[o:o + L] == dh[:L] for o in range(len(xd) - L + 1))
+            if same and f" {' '.join(xd[:L])} " in text:
+                out.append(x)
+    return out
+
+
 def load_masechet(root, m, found=None):
     s = sources(root, m)
     rosh = parse_rosh(read(s["rosh"])) if s["rosh"] else []
@@ -6874,6 +7035,13 @@ def load_masechet(root, m, found=None):
     _h = split_hadran(rif, m)
     if _h:
         report.append(f"ברי\"ף {_h} פרקים שנמשכו מיד אחרי ההדרן קיבלו פתיחה כשאר הפרקים")
+    for _x in page_seams(rif):
+        report.append(f"ברי\"ף מילים שנכתבו פעמיים במעבר עמוד, הושארו פעם אחת: {_x}")
+    _j, _jm = join_comments(m, comm)
+    if _j:
+        report.append(f"{_j} דיבורים שנקטעו בקובץ חוברו להמשכם (data/comm_join.txt)")
+    for _x in _jm:
+        report.append(f"חיבור דיבורים שלא נמצא מקומו: {_x}")
     report.append(f"{fix_typos(m, rosh, rif, comm)} טעויות דפוס בטקסט שתוקנו (data/typos.txt)")
     report.append(f"{split_glued_words(rosh, rif, comm, shas_counts(root))} מילים דבוקות שהופרדו (שלאהפילה: שלא הפילה)")
     # (a passage of the Rif whose words are strewn with quotation marks in the middle,
@@ -7041,7 +7209,8 @@ def load_masechet(root, m, found=None):
                 xs = [stem2(w) for w in x["words"]]
                 for q in range(len(xs) - 4):
                     rashi5.setdefault(tuple(xs[q:q + 5]), set()).add(x["id"])
-            n = 0
+            n = _other_n = 0
+            _other_refs = other_sugyot(rif, m)
             for e in comm:
                 a = amudim[e["para"]]
                 # (Rashi of the amud the passage is on, by the Rif's marks and by the Gemara
@@ -7089,6 +7258,12 @@ def load_masechet(root, m, found=None):
                             if rid not in have_ids and any(c is not None and abs(x["amud"] - c) <= 8 for c in (a, b)):
                                 near.append(x)
                                 have_ids.add(rid)
+                # (where the Rif brings a sugya of another masechet, the commentator explains it in the
+                # words of Rashi there: Rashi's wording in its context, as the user approved)
+                _o = other_rashi(root, m, rif, e, _other_refs)
+                if _o:
+                    near = near + _o
+                    _other_n += 1
                 e["why"] = [] if a is not None else None     # None: no Gemara of ours, Rashi not looked at
                 e["near"] = near
                 e["rashi_seqs"] = [[stem2(w) for w in x["dh"]] + [None] + [stem2(w) for w in x["words"]] for x in near]
@@ -7101,20 +7276,22 @@ def load_masechet(root, m, found=None):
                 if len(dhw_) >= 1:
                     for x in near:
                         xd = [stem2(w) for w in x["dh"]]
-                        if not xd:
+                        if not xd or isinstance(x["id"], str):      # (another masechet's)
                             continue
                         L = min(len(xd), len(dhw_), 3)
                         if L >= 2 and (xd[:L] == dhw_[:L] or any(dhw_[o:o + L] == xd[:L] for o in range(len(dhw_) - L + 1))) \
                                 or (L == 1 and xd[0] == dhw_[0] and len(xd[0]) >= 3):
                             ctx.update(range(x["id"] - 3, x["id"] + 4))
-                e["rashi_ctx"] = [(list(rashi[i]["dh"]), list(rashi[i]["words"])) for i in sorted(ctx) if 0 <= i < len(rashi)]
+                e["rashi_ctx"] = [(list(rashi[i]["dh"]), list(rashi[i]["words"])) for i in sorted(ctx) if 0 <= i < len(rashi)] + \
+                    [(list(x["dh"]), list(x["words"])) for x in _o]
                 n += mark_rashi_through_refs(e, near, gem, weak)
             report.append(f"ב{s['comm_name']} הודגשו {n} מילים מרש\"י")
+            report.append(f"ב{s['comm_name']} {_other_n} דיבורים על סוגיה שהרי\"ף מביא ממסכת אחרת הושוו לרש\"י של אותה מסכת")
             # (a stretch with no saying of Rashi like it near the place, about the same daf
             # as the passage, is the commentator's: plain, as the user decided; Rashi on
             # another daf is another subject, as the Rif's parallel for the Rosh)
             grams_of = {}
-            for r in rashi:
+            for r in rashi + [x for v in _RASHI_OF.values() for x in v]:
                 R_ = [stem2(x) for x in r["words"]] + [None] + [stem2(x) for x in r["dh"]]
                 grams_of[r["id"]] = {tuple(R_[q:q + 3]) for q in range(len(R_) - 2)}
             nr = 0
@@ -7360,7 +7537,12 @@ def named_refs(seqs, masechet):
     said twice ("(לקמן לקמן ק.)"): once. -> what was changed."""
     alias = {'ר"ה': "ראש השנה", 'יו"ט': "ביצה", 'י"ט': "ביצה", "יום טוב": "ביצה", 'ע"ז': "עבודה זרה", 'ב"ק': "בבא קמא",
              'ב"ב': "בבא בתרא", 'מו"ק': "מועד קטן", 'מ"ק': "מועד קטן", "מגלה": "מגילה", "תעניות": "תענית",
-             "תעניתא": "תענית", "קדושין": "קידושין", "נידה": "נדה", "עכו\"ם": "עבודה זרה", "בבא מציעא": "בבא מציעא"}
+             "תעניתא": "תענית", "קדושין": "קידושין", "נידה": "נדה", "עכו\"ם": "עבודה זרה", 'ב"מ': "בבא מציעא",
+             'בב"מ': "בבא מציעא", "מציעא": "בבא מציעא", "גטין": "גיטין", "ערובין": "עירובין", "סנהד'": "סנהדרין",
+             "סנהדרי'": "סנהדרין", "יבמו'": "יבמות", "כתובו'": "כתובות", "קידושי'": "קידושין", "קדושי'": "קידושין",
+             "משקין": "מועד קטן"}
+    # (one word after "פ\"ק ד": "דבתרא", "דקמא" are masechtot only there, not "בפרק בתרא")
+    ONLY_D = {"בתרא": "בבא בתרא", "קמא": "בבא קמא"}
     q_ = lambda w: re.sub(r"[^א-ת\"' ]", "", str(w).replace("״", '"').replace("׳", "'"))
     names = [(n.split(), n) for n in LAST_DAF] + [(a.split(), n) for a, n in alias.items() if n in LAST_DAF]
     names.sort(key=lambda x: -len(x[0]))
@@ -7372,13 +7554,20 @@ def named_refs(seqs, masechet):
         for a in reversed(before):
             if toks[a][1] in ("src", "gem", "star"):
                 return None
+            w1 = q_(toks[a][0])
+            if a + 1 == k and w1[:1] == "ד" and w1[1:] in ONLY_D and re.match(r"^ב?(פ\"[א-ת]|פ[א-ת]?\"[א-ת]|ריש|סוף|שלהי)$", q_(toks[a - 1][0]) if a else ""):
+                return ONLY_D[w1[1:]], [], "ד"
             for ws, nm in names:
                 got = [q_(t[0]) for t in toks[a:a + len(ws)]]
                 if len(got) < len(ws) or a + len(ws) > k:
                     continue
                 bare = got == ws
-                m = None if bare else re.match(r"^([ובדמלשכה]{1,3})(.+)$", got[0])
-                if not (bare or (m and [m.group(2)] + got[1:] == ws)):
+                # (every length of the prefix: "דכתובות" is ד + כתובות, not דכ + תובות)
+                m = None if bare else next((x for x in (re.match(r"^([ובדמלשכה]{%d})(.+)$" % n, got[0]) for n in (1, 2, 3))
+                                            if x and [x.group(2)] + got[1:] == ws), None)
+                if not (bare or m):
+                    continue
+                if nm == "מועד קטן" and ws == ["משקין"] and q_(toks[a - 1][0] if a else "") not in ("מסכת", "במסכת", "דמסכת"):
                     continue
                 if any(re.search(r"[.:]$", str(t[0])) for t in toks[a:k]):
                     return None         # (a new sentence)
@@ -7412,6 +7601,154 @@ def named_refs(seqs, masechet):
             if w != was:
                 t[0] = w
                 out.append(" ".join(str(x[0]) for x in toks[max(0, k - 4):k]) + f" {was} -> {w}")
+    return out
+
+
+_SHAS_PAIRS = None
+
+
+def shas_pairs(root):
+    """{(two adjacent loose words): {(masechet, amud)}} of all the Gemara in the library."""
+    global _SHAS_PAIRS
+    if _SHAS_PAIRS is None:
+        _SHAS_PAIRS = {}
+        for d, _, files in os.walk(root):
+            if "תלמוד בבלי" not in d or "על" in os.path.basename(d).split():
+                continue
+            for f in files:
+                n = f[:-4]
+                if not f.endswith(".txt") or n not in LAST_DAF:
+                    continue
+                am, last = None, None
+                for l in open(os.path.join(d, f), encoding="utf-8"):
+                    h = re.match(r"\s*<h\d>\s*(דף .*?)</h\d>", l)
+                    if h:
+                        am = gem_daf(h.group(1))
+                        continue
+                    for w in re.sub(r"<[^>]*>|\([^)]*\)", "", l).split():
+                        w = pair_word(w)
+                        if w:
+                            if last:
+                                _SHAS_PAIRS.setdefault((last, w), set()).add((n, am))
+                            last = w
+    return _SHAS_PAIRS
+
+
+def pair_word(w):
+    w = norm(w)
+    return re.sub(r"[ויא]", "", w)[:7] if len(w) > 2 else w
+
+
+def ref_masechet(rosh, rif, comm, masechet, root):
+    """The masechet of a reference by the words of the Gemara: "בפרק התקבל (לעיל סה.)" in
+    Yevamot is Gittin, "פרק האשה שלום (פסחים קיד:)" Yevamot -- the words beside the reference
+    stand on that amud of another masechet and not of the one it names. Only the same amud
+    number, only for (לעיל / לקמן / a masechet's name / שם); where the text names no masechet
+    and the brackets neither, nothing is claimed. Also the odd forms ("(לעיל שם מח:)",
+    "(לעיל כתובות נב:)", "(בגיטין ו:)", "(לעיל בגמרא לא:)"). -> what was changed."""
+    pairs = shas_pairs(root)
+    alias = {'ב"ק': "בבא קמא", 'ב"מ': "בבא מציעא", 'ב"ב': "בבא בתרא", 'ר"ה': "ראש השנה", 'מו"ק': "מועד קטן",
+             'ע"ז': "עבודה זרה", "קדושין": "קידושין", "נידה": "נדה", "ערובין": "עירובין", "מגלה": "מגילה", "גטין": "גיטין"}
+    out = []
+
+    def score(ws):
+        sc = {}
+        for a, b in zip(ws, ws[1:]):
+            hits = pairs.get((a, b), ())
+            if hits and len(hits) <= 400:
+                v = min(3.0, 12 / len(hits) + .3) if len(hits) < 60 else .15
+                for h in hits:
+                    sc[h] = sc.get(h, 0) + v
+        return sc
+
+    amud = lambda ts, h: next((gem_daf(str(t[0]).strip("[]")) for t in ts[::-1] if t[1] == "gem"), None) or h
+    seqs, at, h = [], [], None
+    for p in rif or []:
+        seqs.append((p["tokens"], h))
+        h = amud(p["tokens"], h)
+        at.append(h)
+    for e in comm or []:
+        j = e.get("para")
+        seqs.append((e["tokens"], at[j] if j is not None and j < len(at) else None))
+    h = None
+    for x in rosh:
+        for p in x["paras"]:
+            seqs.append((p, h))
+            h = amud(p, h)
+    for toks, here in seqs:
+        for k, t in enumerate(toks):
+            if t[1] == "gem":
+                here = gem_daf(str(t[0]).strip("[]")) or here
+                continue
+            if t[1] != "src":
+                continue
+            was = w = str(t[0])
+            m = re.match(r"\((.*?)\s*([א-ת]{1,4}[.:])((?: (?:ודף )?[א-ת]{1,4}[.:])*)\)(.*)$", w)
+            if not m:
+                continue
+            place, lab, more, tail = m.groups()
+            # the odd forms
+            p2 = re.sub(r"^(?:לעיל|לקמן) (?=(?:כן הוא|הכל|עי'|מימר|בגמ|גמ'))", "", place)
+            p2 = re.sub(r"^גמ'$", "בגמ'", p2)
+            p2 = re.sub(r"^(לעיל|לקמן) (?:כאן|מכילתין|%s)$" % re.escape(masechet), r"\1", p2)
+            p2 = "" if p2 == "כאן" else p2
+            q = re.match(r"^ב(.+)$", p2)
+            if q and (q.group(1) in LAST_DAF or q.group(1) in alias) and p2 not in LAST_DAF:
+                p2 = q.group(1)
+            if p2 in ("קדושין", "נידה", "ערובין", "גטין"):
+                p2 = alias[p2]
+            rel = p2 in ("לעיל", "לקמן", "לעיל שם", "לקמן שם")
+            name = masechet if rel else alias.get(p2, p2)
+            am = gem_daf(lab)
+            words = lambda ts: [x for x in (pair_word(a[0]) for a in ts if a[1] not in ("src", "gem", "star")) if x]
+            if (rel or name in LAST_DAF) and am is not None and not more:
+                sc = score(words(toks[k + 1:k + 18]))
+                for h, v in score(words(toks[max(0, k - 14):k])).items():
+                    sc[h] = sc.get(h, 0) + v
+                mine = max(sc.get((name, am + d), 0) for d in (-1, 0, 1))
+                best = max(((v, n) for (n, a), v in sc.items() if a == am and n != name), default=(0, ""))
+                by = perek_named([list(a[:2]) for a in toks[max(0, k - 8):k]]) or set()
+                new = None
+                if best[0] >= 4.5 and mine < best[0] * .4:
+                    new = best[1]
+                elif best[0] >= 2 and mine < 1 and best[1] in by and name not in by:
+                    new = best[1]
+                elif rel and len(by) == 1 and masechet not in by and mine < 1 and am <= gem_daf(LAST_DAF.get(min(by), "א") + ":"):
+                    new = min(by)
+                if new and not (name in by and name != masechet and best[0] < 8):
+                    prev = norm(str(toks[k - 1][0])) if k else ""
+                    if new != masechet:
+                        p2 = new
+                    elif prev in ("לקמנ", "לעיל"):
+                        p2 = ""
+                    else:
+                        p2 = "" if here in (None, am) else "לקמן" if am > here else "לעיל"
+            w = f"({p2 + ' ' if p2 else ''}{lab}{more}){tail}"
+            if w != was:
+                t[0] = w
+                out.append(" ".join(str(x[0]) for x in toks[max(0, k - 5):k]) + f" {was} -> {w} " +
+                           " ".join(str(x[0]) for x in toks[k + 1:k + 6]))
+    # "דבשילהי (נדרים צא.)": the name is the text's own -- "דבשילהי נדרים (צא.)"; and a
+    # reference to this very amud beside its mark ("(לקמן נ:) [נ:]"): the mark alone
+    OPEN = re.compile(r"^[ודבמכש]{0,3}(?:סוף|שילהי|שלהי|ריש|מסכת)$")
+    for toks, _ in seqs:
+        k = 1
+        while k < len(toks):
+            m = re.match(r"\((?:(.+?) )?([א-ת]{1,4}[.:])\)(.*)$", str(toks[k][0])) if toks[k][1] == "src" else None
+            if m:
+                name = m.group(1) or ""
+                if k + 1 < len(toks) and toks[k + 1][1] == "gem" and name in ("", "לעיל", "לקמן", masechet) and \
+                        str(toks[k + 1][0]).startswith("[" + m.group(2)):
+                    out.append(f"{toks[k - 1][0]} {toks[k][0]} {toks[k + 1][0]} -> {toks[k + 1][0]}")
+                    if m.group(3) and re.fullmatch(r"[.:,]+", m.group(3)) and not re.search(r"[.:]$", str(toks[k - 1][0])):
+                        toks[k - 1][0] = str(toks[k - 1][0]) + m.group(3)
+                    del toks[k]
+                    continue
+                if OPEN.match(str(toks[k - 1][0])) and (name in LAST_DAF or name in alias) and toks[k - 1][1] in (True, False, "rashi"):
+                    out.append(f"{toks[k - 1][0]} {toks[k][0]} -> {name} ({m.group(2)})")
+                    toks[k][0] = f"({m.group(2)}){m.group(3)}"
+                    toks[k:k] = [[w, toks[k - 1][1]] for w in name.split()]
+            k += 1
     return out
 
 
@@ -7491,6 +7828,29 @@ def whole_dibbur(comm, rif):
         if best and len(dh) + best >= 3:
             e["dh_len"] = dl + best
             out.append(" ".join(str(t[0]) for t in toks[:dl + best]))
+    # only the first word marked, and the commentary goes on with the Rif's words ("של | מנה
+    # נוטלת חמשים ובגמ' פריך"): all of them, to where it leaves the Rif
+    sk = lambda w: re.sub("[וי]", "", loose(str(w)))
+    for e in comm:
+        toks, dl, j = e["tokens"], e.get("dh_len", 0), e.get("para")
+        if not dl or j is None or dl >= len(toks) or re.search(r"[.:]$", str(toks[dl - 1][0])):
+            continue
+        head = [t for t in toks[:dl] if t[1] not in ("gem", "src", "star") and norm(str(t[0])) not in SKIP_DH]
+        if len(head) != 1 or str(head[0][0]).startswith("[") or sk(head[0][0]) in {sk(w) for w in ("ירושלמי", "סליק", "סליקו", "הדרן", "גרסינן", "גרסי'")}:
+            continue
+        ref = [sk(t[0]) for p in rif[max(0, j - 1):j + 2] for t in p["tokens"] if t[1] not in ("gem", "src", "star")]
+        best = 0
+        for q in range(len(ref) - 1):
+            x = 0
+            while ref[q] == sk(head[0][0]) and dl + x < len(toks) and q + 1 + x < len(ref) and \
+                    toks[dl + x][1] not in ("gem", "src", "star") and sk(toks[dl + x][0]) == ref[q + 1 + x] != "":
+                x += 1
+                if re.search(r"[.:]$", str(toks[dl + x - 1][0])):
+                    break
+            best = max(best, x)
+        if best and not any(norm(str(t[0])) in ("מסכת", "סליק", "סליקא") for t in toks[dl:dl + best]):
+            e["dh_len"] = dl + best
+            out.append(" ".join(str(t[0]) for t in toks[:dl]) + " ‖ " + " ".join(str(t[0]) for t in toks[dl:dl + best]))
     # a dibbur of two words or more that breaks off in the middle of the Rif's words ("אמר ליה
     # חוזר | לראש פי' טעה ..."): to where the commentary leaves them (one word may differ)
     for e in comm:
@@ -7861,12 +8221,18 @@ def prepare_masechet(root, m, fix=None):
         report.append(f"ב{comm_name} {len(_wd)} דיבורי המתחיל הושלמו לפי לשון הרי\"ף: " + " | ".join(_wd))
     unnest_refs([e["tokens"] for e in comm])
     _rp = refs_past_end(rosh, rif, comm, m)
+    # (before the rules below, that would change the words a decision is found by; and after them)
+    _rn1, _rm1 = ref_decisions(m, rosh, rif, comm)
     _nr = named_refs([p for x in rosh for p in x["paras"]] + [e["tokens"] for e in comm] +
                      [p["tokens"] for p in rif or []], m)
     report.append(f"{len(_nr)} הפניות שהמסכת שלהן נזכרה בלשון לפניהן תוקנו: " + " | ".join(_nr))
+    _mr = ref_masechet(rosh, rif, comm, m, root)
+    report.append(f"{len(_mr)} הפניות שהמסכת שלהן נקבעה לפי לשון הגמרא באותו דף: " + " | ".join(_mr))
     _rn, _rm = ref_decisions(m, rosh, rif, comm)
+    _rn, _rm = _rn + _rn1, [x for x in _rm if x in _rm1]
     report.append(f"{_rn} הפניות שתוקנו בקריאה; טעויות דפוס בהפניות שלא נמצאו: " + " | ".join(_rm))
     report.append(f"{len(_rp)} הפניות לדף שאין במסכת שנזכרה הוחזרו למסכת זו: " + " | ".join(_rp))
+    report.append(f"ב{comm_name} {square_refs([e['tokens'] for e in comm])} מראי מקומות שהיו בסוגריים מרובעים - בעגולים ובקטן ככל ההפניות")
     # (a stop left alone where a mark before it was taken out: to the word before it)
     def lone_stops(toks, holder=None):
         k = 1
@@ -7880,17 +8246,40 @@ def prepare_masechet(root, m, fix=None):
                     holder["dafs"] = [(q - (q > k), d) for q, d in holder["dafs"]]
             else:
                 k += 1
+    # ("[ * לנכסים]": the star before the bracket, the bracket on its word; "עדות:אלא": two words)
+    def star_bracket(toks, holder=None):
+        dafs = holder.get("dafs") if holder else None
+        k = 0
+        while k < len(toks):
+            w = str(toks[k][0])
+            if re.fullmatch(r"[\[(]+", w) and k + 2 < len(toks) and toks[k + 1][1] == "star":
+                toks[k + 2][0] = w + str(toks[k + 2][0])
+                del toks[k]
+                if dafs:
+                    holder["dafs"] = dafs = [(q - (q > k), d) for q, d in dafs]
+            m_ = re.fullmatch(r"([א-ת'\"]{2,}[.:])([א-ת'\"]{2,}[.:,]?)", str(toks[k][0]))
+            if m_ and toks[k][1] not in ("src", "gem", "star"):
+                toks[k:k + 1] = [[m_.group(1)] + list(toks[k][1:]), [m_.group(2)] + list(toks[k][1:])]
+                if dafs:
+                    holder["dafs"] = dafs = [(q + (q > k), d) for q, d in dafs]
+            k += 1
+
+    for x in rosh:
+        for p_ in x["paras"]:
+            star_bracket(p_)
+    for p_ in rif + comm:
+        star_bracket(p_["tokens"], p_)
     for x in rosh:
         for p_ in x["paras"]:
             lone_stops(p_)
     for p_ in rif + comm:
         lone_stops(p_["tokens"], p_)
     # (גמ' and מתני' that open a paragraph: the label's font, whatever a rule made of them)
-    for x in rosh:
-        for p_ in x["paras"]:
-            k = next((k for k, t in enumerate(p_) if t[1] not in ("gem", "src")), None)
-            if k is not None and norm(str(p_[k][0])) in ("גמ", "גמרא", "מתני", "מתניתינ"):
-                p_[k][1] = "label"
+    # (in the Rif too: "[טו:] מתני' ומודה ר' יהושע")
+    for p_ in [p_ for x in rosh for p_ in x["paras"]] + [p["tokens"] for p in rif or []]:
+        k = next((k for k, t in enumerate(p_) if t[1] not in ("gem", "src")), None)
+        if k is not None and norm(str(p_[k][0])) in ("גמ", "גמרא", "מתני", "מתניתינ"):
+            p_[k][1] = "label"
     # (the amud's mark before the הדרן belongs to the perek that begins there)
     for j in range(len(rif) - 1):
         t, u = rif[j]["tokens"], rif[j + 1]["tokens"]
@@ -7928,6 +8317,106 @@ def prepare_masechet(root, m, fix=None):
     return rosh, rif, comm, comm_name, report, issues, al
 
 
+def dibbur_in(e, words):
+    """Where the dibbur of a comment is in a passage's words: (first, last), or None. Its first
+    three words as they are, or most of it a little otherwise; one word only where it is a whole
+    dibbur, with its stop, of four letters or more."""
+    toks = [t for t in e["tokens"][:e.get("dh_len", 0)] if t[1] not in ("gem", "src")]
+    dh = [_rabbi(x) for x in (loose(t[0]) for t in toks if norm(t[0]) not in SKIP_DH) if x]
+    ws = [_rabbi(loose(w)) for w in words]
+    want = dh[:3]
+    whole = bool(toks) and re.search(r"[.:]$", str(toks[-1][0]))
+    if len(want) >= 2 or (len(want) == 1 and whole and len(want[0]) >= 4):
+        for q in range(len(ws) - len(want) + 1):
+            if ws[q:q + len(want)] == want:
+                return q, q + len(want) - 1
+    return near_dibbur(e, words) if len(dh) >= 2 else None
+
+
+def stray_comments(book, rif_pages, reach=8):
+    """The comments that begin on a page without the words they explain, where the Rif has those
+    words in a passage near by, on another page: [([its index, and of those after it that go on
+    from it], the passage)]."""
+    comm, rif = book.comm, book.rif
+    bs = [pg.get("b", 0) for pg in rif_pages]
+    cs = [pg.get("cptr", 0) for pg in rif_pages]
+    words = [[str(t[0]) for t in p["tokens"] if t[1] not in ("gem", "src", "label")] for p in rif]
+    first = {}                                    # (the pages each passage is on)
+    for n, pg in enumerate(rif_pages):
+        for l in pg["text"]:
+            for ref in getattr(l, "refs", [l.unit.ref]):
+                first.setdefault(ref, set()).add(n)
+    out, k = [], 0
+    while k < len(comm):
+        e = comm[k]
+        j, c0 = e.get("para"), e.get("c_start")
+        k += 1
+        if j is None or c0 is None or not e.get("dh_len") or dibbur_in(e, words[j]):
+            continue
+        page = bisect.bisect_right(cs, c0) - 1
+        at = [q for q in range(max(0, j - reach), min(len(rif), j + reach + 1)) if q != j and dibbur_in(e, words[q])]
+        if not at or any(page in first.get(q, ()) for q in at):
+            continue
+        # (said in several places near by: which of them it explains is not known)
+        if len(at) > 1 and abs(at[0] - j) == abs(at[-1] - j):
+            continue
+        go = min(at, key=lambda q: abs(q - j))
+        group = [k - 1]
+        while k < len(comm) and comm[k].get("para") == j and goes_on(comm[k]):
+            group.append(k)
+            k += 1
+        out.append((group, go, j))
+    # (one after another, to the same passage: moved or left together. They go only where the
+    # order of the commentary stays -- not over the comments beside them, that go on with the
+    # same matter -- or where the Rif has the dibbur itself, word for word, close by; or where
+    # three of them in a row have their words there)
+    runs = []
+    for group, go, j in out:
+        if runs and runs[-1][1:] == (go, j) and runs[-1][0][-1][-1] + 1 == group[0]:
+            runs[-1][0].append(group)
+        else:
+            runs.append(([group], go, j))
+
+    def exact(k, ws):
+        e = comm[k]
+        dh = [loose(str(t[0])) for t in e["tokens"][:e.get("dh_len", 0)] if t[1] not in ("gem", "src") and
+              norm(str(t[0])) not in SKIP_DH and not re.match(r"וכו|כו'", str(t[0]))]
+        ws = [loose(w) for w in ws]
+        return len(dh) >= 2 and any(ws[q:q + len(dh)] == dh for q in range(len(ws) - len(dh) + 1))
+
+    res = []
+    for groups, go, j in runs:
+        a, b = groups[0][0], groups[-1][-1]
+        before = next((comm[q]["para"] for q in range(a - 1, -1, -1) if comm[q].get("para") is not None), 0)
+        after = next((comm[q]["para"] for q in range(b + 1, len(comm)) if comm[q].get("para") is not None), len(rif))
+        keeps = before <= go if go < j else after >= go
+        n = sum(exact(g[0], words[go]) for g in groups)
+        if keeps or (n and abs(go - j) <= 2) or (len(groups) >= 3 and n):
+            res += [(g, go) for g in groups]
+    return res
+
+
+def goes_on(e):
+    """A comment with no dibbur of its own, going on from the one before it ("כתב הריטב"א")."""
+    toks = e["tokens"][:e.get("dh_len", 0)]
+    return not toks or not re.search(r"[.:]$", str(toks[-1][0]))
+
+
+def comment_place(book, comm, rif, e, j):
+    """Where in the commentary a comment moved to passage j goes: after those of the passages
+    before it and those on words of j before its own."""
+    words = [str(t[0]) for t in rif[j]["tokens"] if t[1] not in ("gem", "src", "label")]
+    me = dibbur_in(e, words)
+    k = next((q for q, x in enumerate(comm) if x["para"] >= j), len(comm))
+    put = k
+    while k < len(comm) and comm[k]["para"] == j:
+        at = dibbur_in(comm[k], words) if comm[k].get("dh_len") else None
+        if at and me and at[0] > me[0]:
+            break
+        put = k = k + 1
+    return put
+
+
 def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=None):
     """The book of masechet m: (pages, report, info). sizes: the Book's sizes (margin,
     rosh_size, ...). fix(rosh, rif, comm, al, found), if given, checks the bold before the
@@ -7956,6 +8445,28 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
             k = next((q for q, x in enumerate(comm) if x["para"] > e["para"]), len(comm))
             comm.insert(k, e)
         report.append(f"ב{comm_name} {len(far)} דיבורים הועברו ליד הקטע שלהם ברי\"ף")
+        book = new_book()
+        rosh_pages = book.layout_rosh(book.rosh_units(rosh_days)) if rosh else []
+        rif_pages = book.layout_rif(book.rif_units(rif_days)) if rif else []
+    # a comment printed on another page than the words it explains, where the Rif has them a
+    # little before or after ("יוצאין בשן ועין", the baraita of one page, among the comments of
+    # the next): moved to its passage, and the Rif laid out again
+    moved = {}
+    for _ in range(4 if rif_pages and comm else 0):
+        stray = [(q, j) for q, j in stray_comments(book, rif_pages) if moved.get(id(comm[q[0]]), 0) < 1]
+        if not stray:
+            break
+        es = [([comm[k] for k in q], j) for q, j in stray]
+        out_ = {id(e) for q, _j in es for e in q}
+        comm[:] = [e for e in comm if id(e) not in out_]
+        for q, j in es:
+            k = comment_place(book, comm, rif, q[0], j)
+            report.append(f"ב{comm_name} הועבר לעמוד של לשון הרי\"ף שהוא מפרש: " + " ".join(str(t[0]) for t in q[0]["tokens"][:6]) +
+                          (f" (ועוד {len(q) - 1} שאחריו)" if len(q) > 1 else "") + f" [{q[0]['para']} -> {j}]")
+            for e in q:
+                e["para"] = j
+                moved[id(e)] = moved.get(id(e), 0) + 1
+            comm[k:k] = q
         book = new_book()
         rosh_pages = book.layout_rosh(book.rosh_units(rosh_days)) if rosh else []
         rif_pages = book.layout_rif(book.rif_units(rif_days)) if rif else []
