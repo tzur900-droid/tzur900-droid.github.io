@@ -4164,6 +4164,15 @@ COMM_HEAD = {"נימוקי יוסף": ("נימוקי", "יוסף"), 'ר"ן': ("�
 COMM_AHEAD = 12     # words of the Rif after a page whose comments may still come on it
 COMM_TIGHT = 0.8    # how far the commentary's spaces may close
 TEXT_TIGHT = 0.85   # and the Rosh's and the Rif's (as InDesign's word spacing, down to 80%)
+LONE_TIGHT = (0.8, 0.75, 0.7, 0.65)   # tried in turn, only where a page's Rif would end with one word on its line
+
+
+def lone_word(lines):
+    """Whether the Rif of a page ends with one word alone on its line."""
+    return (len(lines) > 2 and len(lines[-1].words) == 1 and lines[-1].align != "center"
+            and lines[-2].align != "center" and not lines[-2].last)
+
+
 ORDINALS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "ששי", "שביעי", "שמיני", "תשיעי", "עשירי",
             "אחד עשר", "שנים עשר", "שלשה עשר", "ארבעה עשר", "חמשה עשר", "ששה עשר", "שבעה עשר",
             "שמונה עשר", "תשעה עשר", "עשרים", "עשרים ואחד", "עשרים ושנים", "עשרים ושלשה", "עשרים וארבעה"]
@@ -4709,6 +4718,13 @@ class Book:
         if not words:
             return [], y0
         out = break_lines(words, self.st_rif, self.lh_rif, width_at, y0, tight=TEXT_TIGHT)
+        if getattr(self, "take_up", False) and lone_word(out):
+            # (the last word alone on its line: the lines above close a little more to take it)
+            for tight in LONE_TIGHT:
+                ls = break_lines(words, self.st_rif, self.lh_rif, width_at, y0, tight=tight)
+                if len(ls) < len(out):
+                    out = ls
+                    break
         i = 0
         for l in out:
             n = len(l.words)
@@ -4833,6 +4849,8 @@ class Book:
         if r["at_end"]:
             avail = req = len(self.cwords)
         avail, req = max(avail, cptr), max(req, cptr)
+        if getattr(self, "comm_cap", None) is not None:
+            avail = req = self.comm_cap
         cws = self.cwords[cptr:avail]
         T = self.ktop * self.lh_comm if cws else 0.0
         t0 = T + self.vgap / 2 if T else 0.0
@@ -5410,9 +5428,29 @@ class Book:
             return r2
         return r
 
+    def take_up_lone(self, r):
+        """A page whose Rif ends with one word alone on its line: the same page (the same
+        words of the Rif and of the commentary), that word taken up into the lines above;
+        the page as it was if that leaves a word alone still or a hole at the foot."""
+        if not lone_word(r["text"]):
+            return r
+        self.take_up, self.comm_cap = True, r["cnext"]
+        try:
+            q = self.compose(r["a"], r["b"], r["cptr"])
+        finally:
+            self.take_up, self.comm_cap = False, None
+        ok = (q["fits"] and q["cnext"] == r["cnext"] and q["text"] and not lone_word(q["text"])
+              and self.hole(q) <= max(self.hole(r), 2 * self.lh_comm) + EPS)
+        if not ok:
+            return r
+        for k, v in r.items():
+            q.setdefault(k, v)
+        return q
+
     def finish(self, r):
         """Stretch the lines so that every column and the text reach the bottom (and first
         even the spaces of every paragraph on the page)."""
+        r = self.take_up_lone(r)
         even_out(r["text"])
         for c in r["cols"]:
             even_out(c)
@@ -7418,6 +7456,8 @@ def check_layout(book, rosh_pages, rif_pages):
             out.append({"kind": "hole", "page": off + n + 1, "detail": "חלל בתחתית העמוד"})
         if not pg["text"]:
             out.append({"kind": "comm_only", "page": off + n + 1, "detail": "עמוד של מפרש בלבד"})
+        if lone_word(pg["text"]) and not last:
+            out.append({"kind": "lone_end", "page": off + n + 1, "detail": f"הרי\"ף מסתיים במילה בודדת בשורה: {pg['text'][-1].words[0].text}"})
         # a label (גמ', מתני') never the last word of a line, cut off from the words it opens
         # (in the Rif and in the commentary)
         for col in [pg["text"][:-1]] + [c[:-1] for c in pg["cols"]]:

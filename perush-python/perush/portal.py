@@ -529,7 +529,7 @@ def portal_page(w, h, items, foot_title, foot_lines, dedication=(), margin=22.0)
         bot = wall_top - 14
         ded_h = 0.0
         if dedication:
-            dst = [fit(Style(TEXT_FONT, 9.0), t, w_in) for t in dedication]
+            dst = [fit(Style(TEXT_FONT, 9.0), t, w_in - 12) for t in dedication]
             ded_h = sum(st.size * 1.45 for st in dst) + 14
             yy = bot - ded_h + 4
             divider(p, mid, yy, 24, LINE)
@@ -606,7 +606,7 @@ def vilna_page(w, h, items, foot_title, foot_lines, dedication=(), margin=18.0):
         top, bot = Y(y1), Y(y2)
         ded_h = 0.0
         if dedication:
-            dst = [fit(Style(TEXT_FONT, 9.0), t, w_in) for t in dedication]
+            dst = [fit(Style(TEXT_FONT, 9.0), t, w_in - 12) for t in dedication]
             ded_h = sum(st.size * 1.45 for st in dst) + 14
             yy = bot - ded_h + 4
             divider(p, mid, yy, 24, LINE)
