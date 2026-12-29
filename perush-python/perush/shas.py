@@ -33,6 +33,7 @@ FINALS = str.maketrans("ךםןףץ", "כמנפצ")
 
 # ---------------------------------------------------------------- reading the texts
 
+@functools.lru_cache(maxsize=400000)
 def norm(w):
     return re.sub(r"[^א-ת]", "", NIKUD.sub("", w)).translate(FINALS)
 
@@ -1259,6 +1260,39 @@ def decision_ctx(ctx):
     return [x for x in (norm(x) for x in ctx.split()) if re.search("[א-ת]", x)]
 
 
+def near_match(seqs, ww, cw):
+    """A decision whose context does not stand word for word (a mark set apart, a reference or a
+    misprint fixed beside it): its words with as much of the context as still stands on each
+    side, where that is found once only in the text. -> (tokens, their places) or None."""
+    at = next((r for r in range(len(cw) - len(ww) + 1) if ww and cw[r:r + len(ww)] == ww), None)
+    if at is None:
+        return None
+    left, right = at, len(cw) - at - len(ww)
+    clean = []
+    for toks, ws in seqs:
+        ws = [(k, w) for k, w in ws if w]
+        line = " " + " ".join(w for _k, w in ws) + " "
+        if " " + " ".join(ww) + " " in line:
+            clean.append((toks, ws, line))
+    for size in range(left + right, -1, -1):
+        for l_ in range(min(left, size), max(-1, size - right - 1), -1):
+            r_ = size - l_
+            if size == 0 and len(ww) < 3 or size == 1 and len(ww) == 1:
+                continue
+            want = cw[at - l_:at + len(ww) + r_]
+            hits = []
+            for toks, ws, line in clean:
+                if " " + " ".join(want) + " " not in line:
+                    continue
+                w = [x[1] for x in ws]
+                for q in range(len(w) - len(want) + 1):
+                    if w[q:q + len(want)] == want:
+                        hits.append((toks, [x[0] for x in ws[q + l_:q + l_ + len(ww)]]))
+            if len(hits) == 1:
+                return hits[0]
+    return None
+
+
 def bold_decisions(m, comm, rosh=None, path=None):
     """The decisions made reading the bold place by place (data/bold_decisions.txt), after
     all the rules: masechet | comm/rosh | plain/bold | the words to change | words around them
@@ -1305,6 +1339,20 @@ def bold_decisions(m, comm, rosh=None, path=None):
                     break
             if found:
                 break
+        if not found:
+            hit = near_match([(toks, [(k, norm(toks[k][0])) for k in range(len(toks))
+                                      if isinstance(toks[k][0], str) and toks[k][1] not in ("gem", "src", "star")])
+                              for toks in seqs[part]], ww, cw)
+            if hit:
+                toks, ks = hit
+                new = False if what == "plain" else ("rashi" if part == "comm" else True)
+                for k in ks:
+                    if part == "comm" and k < dhl.get(id(toks), 0):
+                        continue
+                    if toks[k][1] in (False, True, "rashi") and toks[k][1] != new:
+                        toks[k][1] = new
+                        n_ += 1
+                continue
         if not found:
             missing.append(line.strip())
     return n_, missing
@@ -7271,6 +7319,11 @@ def prepare_masechet(root, m, fix=None):
         for p_ in s_["paras"]:
             _edge += edge_words(p_, True, srcs, quiet=OWN_VOICE | EXPLAINS)
     report.append(f"ברא\"ש {_edge} מילים בקצה ההדגשה שהרי\"ף ממשיך בהן")
+    # what was settled reading by eye comes after every rule (only the editor's own marks after it):
+    # before, 226 of those places were undone again by the passes above
+    _last, _ = bold_decisions(m, comm, rosh, BOLD_REVIEW)
+    apply_decisions(rosh, comm, m)
+    report.append(f"{_last} מילים הוחזרו להכרעת הקריאה בעין אחרי כל הכללים")
     issues += marked(rosh, m) + marked_comm(comm, m)
     report.append(f"ברא\"ש {whole_pairs(rosh)} מילים בצמדים שהם מילה אחת (עובד כוכבים) ובלשון הרא\"ש עצמו בקצה הדגשה")
     # (the suspect places, against Rashi's words the entry was compared with and the Rif's
