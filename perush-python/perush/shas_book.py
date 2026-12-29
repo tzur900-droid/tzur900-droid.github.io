@@ -166,7 +166,7 @@ def masechet_title(pw, ph, m, info, part):
     else:
         items = [("shaded", "הלכות רב אלפס", 60), ("text", "מסכת " + m, 28)]
         if info["comm_name"]:
-            items += [("div",), ("text", with_comm(info["comm_name"]), 17)]
+            items += [("gap", 6), ("text", with_comm(info["comm_name"]), 17)]
     items += [("gap", 7), ("text", EDITION, 10.5)]
     return gate(pw, ph, items, "ימי הלימוד", [(days, 16)])
 
