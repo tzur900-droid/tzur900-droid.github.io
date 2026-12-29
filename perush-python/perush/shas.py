@@ -1578,6 +1578,57 @@ def typo_decisions(m, rosh, rif, comm, path=TYPOS_REVIEW, lines=None):
     return n_, missing
 
 
+REF_REVIEW = os.path.join(os.path.dirname(__file__), "..", "data", "ref_review.txt")
+
+
+def ref_decisions(m, rosh, rif, comm, path=REF_REVIEW):
+    """References the reading corrected ("(הושע יד)" -> "(הושע יא)", "מגילה דף ג" ->
+    "(מגילה ג.)"), each in its place by the words around it, as they stand in the book.
+    -> (fixed, not found)."""
+    if not os.path.exists(path):
+        return 0, []
+    seqs = {"comm": [e["tokens"] for e in comm or []], "rif": [p["tokens"] for p in rif or []],
+            "rosh": [p for x in (rosh or []) for p in x["paras"]]}
+    cl = lambda w: re.sub(r"[^א-ת0-9]", "", w)
+    n, missing = 0, []
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#") or line.count("|") < 5:
+            continue
+        mm, part, _t, wrong, right, ctx = [x.strip() for x in line.split("|", 5)]
+        if mm != m or part not in seqs:
+            continue
+        ww, cw = [cl(x) for x in wrong.split() if cl(x)], [cl(x) for x in ctx.split() if cl(x)]
+        rw = [cl(x) for x in right.split() if cl(x)]
+        at = next((i for i in range(len(cw)) if cw[i:i + len(ww)] == ww), None)
+        found = False
+        for toks in seqs[part] if at is not None else []:
+            flat = [(cl(w), k) for k, t in enumerate(toks) for w in str(t[0]).split() if cl(w)]
+            fw = [x[0] for x in flat]
+            for q in range(len(fw)):
+                if fw[q:q + len(cw)] == cw:
+                    a, b = flat[q + at][1], flat[q + at + len(ww) - 1][1] + 1
+                    kind = "gem" if right.startswith("[") else "src" if right.startswith("(") else None
+                    # (what of the replaced words does not belong to the reference stays)
+                    tail = re.search(r"[)\]]([.:,;]*)$", str(toks[b - 1][0]))
+                    new = right + (tail.group(1) if tail and kind else "")
+                    toks[a:b] = [[new, kind] + list(toks[a][2:])] if kind else \
+                        [[w, "src" if w.startswith("(") else "gem" if w.startswith("[") else False] for w in new.split()]
+                    n += 1
+                    found = True
+                    break
+                # (already so, by a rule)
+                done = cw[:at] + rw + cw[at + len(ww):]
+                short = cw[:at] + rw[-1:] + cw[at + len(ww):]
+                if fw[q:q + len(done)] == done or fw[q:q + len(short)] == short:
+                    found = True
+                    break
+            if found:
+                break
+        if not found:
+            missing.append(line.strip())
+    return n, missing
+
+
 NOTES = os.path.join(os.path.dirname(__file__), "..", "data", "notes.txt")
 
 
@@ -7301,6 +7352,69 @@ def unnest_refs(lists):
     return n
 
 
+def named_refs(seqs, masechet):
+    """A reference whose masechet the text itself names just before it ("בפ"ק דיומא דף יט:",
+    "בסוטה פ"ז דף מב."): only the daf in the brackets, "בפ"ק דיומא (יט:)" -- not (לקמן יט:), as
+    if it were of this masechet, and not another masechet's name. Between the name and the
+    reference only words of a perek ("פ"ז", "פרק השואל", "התם") may stand; one pair of words
+    said twice ("(לקמן לקמן ק.)"): once. -> what was changed."""
+    alias = {'ר"ה': "ראש השנה", 'יו"ט': "ביצה", 'י"ט': "ביצה", "יום טוב": "ביצה", 'ע"ז': "עבודה זרה", 'ב"ק': "בבא קמא",
+             'ב"ב': "בבא בתרא", 'מו"ק': "מועד קטן", 'מ"ק': "מועד קטן", "מגלה": "מגילה", "תעניות": "תענית",
+             "תעניתא": "תענית", "קדושין": "קידושין", "נידה": "נדה", "עכו\"ם": "עבודה זרה", "בבא מציעא": "בבא מציעא"}
+    q_ = lambda w: re.sub(r"[^א-ת\"' ]", "", str(w).replace("״", '"').replace("׳", "'"))
+    names = [(n.split(), n) for n in LAST_DAF] + [(a.split(), n) for a, n in alias.items() if n in LAST_DAF]
+    names.sort(key=lambda x: -len(x[0]))
+    PEREK = re.compile(r"^(ב?פרק|ב?פ'|ב?פ\"[א-ת]|ב?פ[א-ת]?\"[א-ת]|קמא|בתרא|ב?שילהי|ב?שלהי|ב?ריש|ב?סוף|התם|שם|ראשון|שני|שלישי|[א-ט]')$")
+    out = []
+
+    def named(toks, k):
+        before = [i for i in range(max(0, k - 5), k)]
+        for a in reversed(before):
+            if toks[a][1] in ("src", "gem", "star"):
+                return None
+            for ws, nm in names:
+                got = [q_(t[0]) for t in toks[a:a + len(ws)]]
+                if len(got) < len(ws) or a + len(ws) > k:
+                    continue
+                bare = got == ws
+                m = None if bare else re.match(r"^([ובדמלשכה]{1,3})(.+)$", got[0])
+                if not (bare or (m and [m.group(2)] + got[1:] == ws)):
+                    continue
+                if any(re.search(r"[.:]$", str(t[0])) for t in toks[a:k]):
+                    return None         # (a new sentence)
+                rest = [q_(t[0]) for t in toks[a + len(ws):k]]
+                ok = not rest or all(PEREK.match(w) for w in rest) or \
+                    (re.match(r"^ב?(פרק|פ')$", rest[0]) and len(rest) <= 3)
+                pre = q_(toks[a - 1][0]) if a else ""
+                if bare and pre not in ("מסכת", "במסכת", "מס'", "במס'", "דמס'", "דמסכת") and rest and not PEREK.match(rest[0]):
+                    ok = False
+                return (nm, rest, m.group(1) if m else "") if ok else None
+        return None
+
+    for toks in seqs:
+        for k, t in enumerate(toks):
+            if t[1] != "src":
+                continue
+            was = str(t[0])
+            w = re.sub(r"\((לקמן|לעיל) (?:לקמן|לעיל) ", r"(\1 ", was)
+            m = re.match(r"\((.+?) ([א-ת]{1,4}[.:])\)(.*)$", w)
+            nm = named(toks, k) if m else None
+            if nm:
+                nm, rest, pre = nm
+                here, n = m.group(1), gem_daf(m.group(2))
+                other = {"נידה": "נדה", "קדושין": "קידושין", "ערובין": "עירובין"}.get(here, alias.get(here, here))
+                # (another masechet's name: wrong only after "בחולין", "דיו\"ט" -- not "בכל יומא
+                # ויומא (ערכין י:)" -- or where that masechet has no such daf)
+                wrong = here in ("לקמן", "לעיל") or (other in LAST_DAF and other != nm and n is not None and (
+                    re.search("[בד]", pre) or n > gem_daf(LAST_DAF[other] + ":")))
+                if wrong and nm != masechet and n is not None and n <= gem_daf(LAST_DAF[nm] + ":"):
+                    w = f"({nm + ' ' if rest else ''}{m.group(2)}){m.group(3)}"
+            if w != was:
+                t[0] = w
+                out.append(" ".join(str(x[0]) for x in toks[max(0, k - 4):k]) + f" {was} -> {w}")
+    return out
+
+
 def refs_past_end(rosh, rif, comm, masechet):
     """A reference to a daf the masechet does not have ("(ערכין פז.)": Arachin ends at לד) was
     given that name only because it stands near it; the daf is of this masechet. Beside the amud
@@ -7711,6 +7825,11 @@ def prepare_masechet(root, m, fix=None):
         report.append(f"ב{comm_name} {len(_wd)} דיבורי המתחיל הושלמו לפי לשון הרי\"ף: " + " | ".join(_wd))
     unnest_refs([e["tokens"] for e in comm])
     _rp = refs_past_end(rosh, rif, comm, m)
+    _nr = named_refs([p for x in rosh for p in x["paras"]] + [e["tokens"] for e in comm] +
+                     [p["tokens"] for p in rif or []], m)
+    report.append(f"{len(_nr)} הפניות שהמסכת שלהן נזכרה בלשון לפניהן תוקנו: " + " | ".join(_nr))
+    _rn, _rm = ref_decisions(m, rosh, rif, comm)
+    report.append(f"{_rn} הפניות שתוקנו בקריאה; טעויות דפוס בהפניות שלא נמצאו: " + " | ".join(_rm))
     report.append(f"{len(_rp)} הפניות לדף שאין במסכת שנזכרה הוחזרו למסכת זו: " + " | ".join(_rp))
     # (a stop left alone where a mark before it was taken out: to the word before it)
     def lone_stops(toks, holder=None):
