@@ -6747,6 +6747,13 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
                     ref(place, at, trail, extra)
                     k = e + 1
                     continue
+                many = [amud_label(x) or (amud_label(x[1:]) and "ו" + amud_label(x[1:])) for x in rest]
+                if close == ")" and "דף" in words and sum(map(bool, many)) >= 2 and all(many[next(q for q, x in enumerate(many) if x):]):
+                    # ("חולין (דף צה. וקי:)": two places in the masechet named)
+                    first = next(q for q, x in enumerate(many) if x)
+                    out.append([f"({' '.join(rest[:first] + many[first:])}){trail}", "src"] + extra)
+                    k = e + 1
+                    continue
                 if close == ")":
                     # a verse, the Yerushalmi, the Rambam ...: a reference too
                     r = other_ref(words)
@@ -6760,7 +6767,9 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
         has_daf = j < len(toks) and norm(toks[j][0]) in [norm(x) for x in DAF_WORDS]
         if has_daf:
             j += 1
-        if (nm or has_daf) and j < len(toks) and toks[j][1] != "gem":
+        opened = "(" in str(toks[k][0]) or "(" in str(toks[max(k, j - 1)][0]) or "[" in str(toks[max(k, j - 1)][0])
+        if (nm or has_daf) and j < len(toks) and toks[j][1] != "gem" and \
+                (not opened or re.search(r"[)\]]", str(toks[j][0]))):
             raw = toks[j][0]
             core = raw.rstrip(",;)")
             if re.search(r"[.:]:$", core):
@@ -6774,6 +6783,8 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
                 lab = None       # ("לבשל ביצה קלה.", "למוצאי שבת מיד.": words, not a daf)
             if lab and (nm or has_daf):
                 trail = raw[len(core):]
+                if opened and trail[:1] == ")":
+                    trail = trail[1:]        # ("גיטין (דף סו.)": the bracket is the reference's own)
                 place = list(nm[0]) if nm else []
                 if nm and mine and [norm(x) for x in nm[0]] == [norm(x) for x in mine]:
                     rel = where(lab)
