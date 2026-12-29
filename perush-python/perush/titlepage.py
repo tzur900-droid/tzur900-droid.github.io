@@ -63,16 +63,17 @@ def logo_path():
     return os.path.join(base, "images", "logo.png")
 
 
-def logo_page(pw, ph, path):
-    """A page with nothing on it but the publisher's mark, in the middle."""
+def logo_page(pw, ph, path, margin=14):
+    """A page with nothing on it but the publisher's mark: small, at the foot of the page, in
+    the middle (margin: the page's margin in mm)."""
     from PySide6.QtGui import QImageReader
     page = Page(pw, ph)
     size = QImageReader(path).size()
     if size.width() <= 0 or size.height() <= 0:
         return page
-    w = min(pw * 0.45, 60 * PT_PER_MM)
+    w = min(pw * 0.22, 25 * PT_PER_MM)
     h = w * size.height() / size.width()
-    page.shapes = [("image", path, (pw - w) / 2, (ph - h) / 2, w, h)]
+    page.shapes = [("image", path, (pw - w) / 2, ph - (margin + 5) * PT_PER_MM - h, w, h)]
     return page
 
 
@@ -88,7 +89,7 @@ def with_end_pages(pages, P):
     out = list(pages)
     if P.get("bookMode") and (len(out) + int(P.get("pageParity") or 0)) % 2 == 0:
         out.append(blank_page(pw, ph))
-    out.append(logo_page(pw, ph, path))
+    out.append(logo_page(pw, ph, path, float(P.get("margin") or 14)))
     return out
 
 
