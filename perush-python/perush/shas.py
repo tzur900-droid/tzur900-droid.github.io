@@ -6747,7 +6747,9 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
                     ref(place, at, trail, extra)
                     k = e + 1
                     continue
-                if close == ")" and rest and not amud_label(rest[-1]) and any(amud_label(x) for x in rest) and (
+                am_ = next((q for q, x in enumerate(rest) if amud_label(x)), None)
+                if close == ")" and am_ is not None and 0 < len(rest) - am_ - 1 <= 3 and "[" not in inner and "]" not in inner \
+                        and all(re.fullmatch(r"ו?(?:ע[\"״]ש|ב?תוס'|ב?תוספות|ב?רש\"י|ד\"ה|עיין|שם)", x) for x in rest[am_ + 1:]) and (
                         "דף" in words or any([norm(x) for x in rest[:len(ws)]] == [norm(x) for x in ws] for ws, _ in names)):
                     # ("(בכורות דף כב. ע\"ש)", "(שבת לו. ע\"ש בתוס')": one small reference)
                     out.append([f"({' '.join(amud_label(x) or x for x in rest)}){trail}", "src"] + extra)
@@ -6775,13 +6777,16 @@ def set_refs(toks, start=0, here=None, masechet=None, cues=False):
             j += 1
         opened = "(" in str(toks[k][0]) or "(" in str(toks[max(k, j - 1)][0]) or "[" in str(toks[max(k, j - 1)][0])
         if (nm or has_daf) and j < len(toks) and toks[j][1] != "gem" and \
-                (not opened or re.search(r"[)\]]", str(toks[j][0]))):
+                (not opened or re.search(r"[)\]]", str(toks[j][0])) or not (
+                    # (two places in one bracket, or "ע\"ש" after the amud: read above, as one)
+                    j + 1 < len(toks) and re.fullmatch(r"(?:ו?[א-ת]{1,4}[.:]|ו?ע\"ש)\)[.,:;]*", str(toks[j + 1][0])))):
             raw = toks[j][0]
             core = raw.rstrip(",;)")
             if re.search(r"[.:]:$", core):
                 core = core[:-1]         # ("ברכות דף לו.: החושש": the amud, and a colon)
             lab = amud_label(core)
             if lab is None and has_daf and (toks[k][1] in (True, False)) and re.fullmatch(r"[א-ת]{1,3}", core) \
+                    and not (j + 1 < len(toks) and re.match(r"ע[\"״]", str(toks[j + 1][0]))) \
                     and not re.search(r"[\[(]", str(toks[k][0]) + str(toks[j - 1][0])) \
                     and daf_of(" ".join(nm[0]) if nm else "", core):
                 lab = core               # ("בע\"ז דף כז איתמר": a daf without its amud)
