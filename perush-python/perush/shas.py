@@ -2539,7 +2539,7 @@ def canon_seq(toks):
     return out
 
 
-def plain_decided(m):
+def plain_decided(m, which="rosh"):
     """The stretches the user decided plain in masechet m (tests/bold_decisions.txt): the
     words of each, normalized."""
     from .shas_check import DECISIONS
@@ -2549,7 +2549,7 @@ def plain_decided(m):
             if line.startswith("#") or line.count("|") < 3:
                 continue
             mm, part, kind, text = [x.strip() for x in line.split("|", 3)]
-            if mm == m and part == "rosh" and kind == "plain":
+            if mm == m and part == which and kind == "plain":
                 t = text
                 if "[[" in t:
                     t = t[t.index("[[") + 2:t.index("]]")]
@@ -8001,6 +8001,9 @@ def whole_dibbur(comm, rif):
                 best = max(best, x)
         if best and len(dh) + best >= 3:
             e["dh_len"] = dl + best
+            for t in toks[:dl + best]:      # (printed by their mark: all of them the dibbur)
+                if t[1] is False:
+                    t[1] = "dh"
             out.append(" ".join(str(t[0]) for t in toks[:dl + best]))
     # only the first word marked, and the commentary goes on with the Rif's words ("של | מנה
     # נוטלת חמשים ובגמ' פריך"): all of them, to where it leaves the Rif
@@ -8024,6 +8027,9 @@ def whole_dibbur(comm, rif):
             best = max(best, x)
         if best and not any(norm(str(t[0])) in ("מסכת", "סליק", "סליקא") for t in toks[dl:dl + best]):
             e["dh_len"] = dl + best
+            for t in toks[:dl + best]:      # (printed by their mark: all of them the dibbur)
+                if t[1] is False:
+                    t[1] = "dh"
             out.append(" ".join(str(t[0]) for t in toks[:dl]) + " ‖ " + " ".join(str(t[0]) for t in toks[dl:dl + best]))
     # a dibbur of two words or more that breaks off in the middle of the Rif's words ("אמר ליה
     # חוזר | לראש פי' טעה ..."): to where the commentary leaves them (one word may differ)
@@ -8059,9 +8065,114 @@ def whole_dibbur(comm, rif):
             best = max(best, last)
         if best and not any(norm(str(t[0])) in ("מסכת", "סליק", "סליקא") for t in toks[dl:dl + best]):
             e["dh_len"] = dl + best
+            for t in toks[:dl + best]:      # (printed by their mark: all of them the dibbur)
+                if t[1] is False:
+                    t[1] = "dh"
             out.append(" ".join(str(t[0]) for t in toks[:dl]) + " ‖ " + " ".join(str(t[0]) for t in toks[dl:dl + best]) +
                        " ‖ " + " ".join(str(t[0]) for t in toks[dl + best:dl + best + 2]))
     return out
+
+
+DH_END = os.path.join(os.path.dirname(__file__), "..", "data", "dh_end.txt")
+
+
+def set_dibbur(e, n):
+    """The dibbur hamatchil is the first n words: they are marked as it, and the words after
+    them that were taken for it are Rashi's; its stop moves with it."""
+    toks, dl = e["tokens"], e.get("dh_len", 0)
+    fixed = ("gem", "src", "star", "label")
+    for t in toks[:n]:
+        if t[1] not in fixed and t[1] != "dh":
+            t[1] = "dh"
+    if n < dl:
+        for t in toks[n:dl]:
+            if t[1] not in fixed:
+                t[1] = "rashi"
+        if str(toks[dl - 1][0]).endswith(".") and dl < len(toks):
+            toks[dl - 1][0] = str(toks[dl - 1][0])[:-1]
+        if not re.search(r"[.:]$", str(toks[n - 1][0])):
+            toks[n - 1][0] = str(toks[n - 1][0]) + "."
+    e["dh_len"] = n
+
+
+def plain_dibbur(m, comm, was):
+    """Where a dibbur was lengthened over words the user decided plain ("קשיא | הלכתא אהלכתא
+    ל\"ק"): it is as it was (was: the length of each before). -> those taken back."""
+    out = []
+    decided = plain_decided(m, "comm")
+    # (and the lasting checks, tests/text_checks.txt: masechet | comm | plain | words)
+    path = os.path.join(os.path.dirname(__file__), "..", "tests", "text_checks.txt")
+    for line in open(path, encoding="utf-8") if os.path.exists(path) else []:
+        p = [x.strip() for x in line.split("|")]
+        if not line.startswith("#") and len(p) >= 4 and p[:3] == [m, "comm", "plain"]:
+            decided.append([norm(w) for w in p[3].split()])
+    for e, dl in zip(comm, was):
+        toks, n = e["tokens"], e.get("dh_len", 0)
+        if n <= dl:
+            continue
+        rest = [norm(str(t[0])) for t in toks[dl:dl + 25] if t[1] not in ("gem", "src")]
+        if any(w and rest[:len(w)] == w[:len(rest)] for w in decided):
+            out.append(" ".join(str(t[0]) for t in toks[:n]))
+            for t in toks[dl:n]:
+                if t[1] == "dh":
+                    t[1] = False
+            e["dh_len"] = dl
+    return out
+
+
+def dibbur_ends(m, comm, rif, rashi=None, path=DH_END):
+    """Where the dibbur hamatchil ends, when the digital text marks more than it or less:
+      * it runs on after its own stop ("הנערה. | קראי הכי כתיבי") -> to the stop;
+      * the text took the first words of Rashi's comment into it ("פטורה אף מן החליצה." where
+        Rashi has "פטורה - אף מן החליצה דיוצאה ...") and the Rif does not go on so -> the
+        words after the dibbur are Rashi's opinion, in his letters;
+      * what was settled reading (data/dh_end.txt: masechet | dibbur | the words after it).
+    -> (changed, not found)."""
+    sk = lambda w: re.sub("[וי]", "", loose(str(w)))
+    fixed = ("gem", "src", "star", "label")
+    out, missing = [], []
+    by = {}
+    for r in rashi or []:
+        A, B = [sk(w) for w in r["dh"]], [sk(w) for w in r["words"]]
+        if A and B:
+            by.setdefault(A[0], []).append((A, B))
+    show = lambda e, n: " ".join(str(t[0]) for t in e["tokens"][:n]) + " ‖ " + " ".join(str(t[0]) for t in e["tokens"][n:n + 4])
+    for e in comm:
+        toks, dl, j = e["tokens"], e.get("dh_len", 0), e.get("para")
+        if not dl or dl > len(toks):
+            continue
+        st = next((k for k in range(dl - 1) if re.search(r"[א-ת]{2}['\"]?[א-ת]?\.$", str(toks[k][0])) and toks[k][1] not in fixed), None)
+        if st is not None and all(t[1] != "dh" for t in toks[st + 1:dl]):
+            e["dh_len"] = dl = st + 1
+            out.append(show(e, dl))
+        at = [k for k in range(dl) if toks[k][1] not in fixed and norm(str(toks[k][0])) not in SKIP_DH and sk(toks[k][0])]
+        w = [sk(toks[k][0]) for k in at]
+        if len(w) < 2 or j is None:
+            continue
+        ref = [sk(t[0]) for p in rif[max(0, j - 2):j + 3] for t in p["tokens"] if t[1] not in fixed]
+        pairs = set(zip(ref, ref[1:]))
+        for A, B in by.get(w[0], []):
+            n = len(A)
+            if n < len(w) and w[:n] == A and w[n:] == B[:len(w) - n] and (A[-1], B[0]) not in pairs:
+                set_dibbur(e, at[n - 1] + 1)
+                out.append(show(e, at[n - 1] + 1))
+                break
+    for line in open(path, encoding="utf-8") if os.path.exists(path) else []:
+        if line.startswith("#") or line.count("|") < 2:
+            continue
+        mm, one, two = [x.strip() for x in line.split("|")[:3]]
+        if mm != m:
+            continue
+        w1, w2 = [norm(x) for x in one.split()], [norm(x) for x in two.split()]
+        for e in comm:
+            at = [k for k, t in enumerate(e["tokens"][:len(w1) + len(w2) + 6]) if t[1] not in ("gem", "src", "star")]
+            if [norm(str(e["tokens"][k][0])) for k in at[:len(w1) + len(w2)]] == w1 + w2:
+                set_dibbur(e, at[len(w1) - 1] + 1)
+                out.append(show(e, at[len(w1) - 1] + 1))
+                break
+        else:
+            missing.append(line.strip())
+    return out, missing
 
 
 def perek_breaks(rosh, rif, al, masechet=None):
@@ -8391,12 +8502,28 @@ def prepare_masechet(root, m, fix=None):
     report.append(f"{_last} מילים הוחזרו להכרעת הקריאה בעין אחרי כל הכללים")
     issues += marked(rosh, m) + marked_comm(comm, m)
     if comm and rif:
+        _was = [e.get("dh_len", 0) for e in comm]
         _wd = whole_dibbur(comm, rif)
+        _back = plain_dibbur(m, comm, _was)
+        _wd = [w for w in _wd if w not in _back]
         report.append(f"ב{comm_name} {len(_wd)} דיבורי המתחיל הושלמו לפי לשון הרי\"ף: " + " | ".join(_wd))
+        _rs = sources(root, m).get("rashi")
+        _de, _dm = dibbur_ends(m, comm, rif, parse_rashi(read(_rs[0])) if _rs else None)
+        report.append(f"{len(_de)} דיבורי המתחיל שגבולם תוקן: " + " | ".join(_de) + (" || לא נמצאו: " + " | ".join(_dm) if _dm else ""))
     unnest_refs([e["tokens"] for e in comm])
     _rp = refs_past_end(rosh, rif, comm, m)
     # (before the rules below, that would change the words a decision is found by; and after them)
     _rn1, _rm1 = ref_decisions(m, rosh, rif, comm)
+    # ("כדאיתא במסכת י\"ט [ד:]": after another masechet's name it is a reference, not our own daf)
+    _al = {norm(x) for x in list(BAVLI) + ['י"ט', 'יו"ט', 'ר"ה', 'ע"ז', "קדושין", "נידה", "סוטה"]} - {norm(m)}
+    for _p in [p for x in rosh for p in x["paras"]] + [p["tokens"] for p in rif or []]:
+        for q in range(2, len(_p)):
+            w2 = [norm(str(_p[q - 2][0])), norm(str(_p[q - 1][0]))]
+            two = norm(str(_p[q - 3][0])) if q > 2 else ""
+            if _p[q][1] == "gem" and (re.fullmatch("[ובדמלכ]{0,2}מסכת", w2[0]) and w2[1] in _al or
+                                      re.fullmatch("[ובדמלכ]{0,2}מסכת", two) and (" ".join(w2) in _al or w2 == ["יום", "טוב"])):
+                _p[q][0], _p[q][1] = re.sub(r"\[(.*?)\]", r"(\1)", str(_p[q][0])), "src"
+                report.append("ציון דף שהוא הפניה למסכת אחרת: " + " ".join(str(t[0]) for t in _p[max(0, q - 3):q + 1]))
     _nr = named_refs([p for x in rosh for p in x["paras"]] + [e["tokens"] for e in comm] +
                      [p["tokens"] for p in rif or []], m)
     report.append(f"{len(_nr)} הפניות שהמסכת שלהן נזכרה בלשון לפניהן תוקנו: " + " | ".join(_nr))
