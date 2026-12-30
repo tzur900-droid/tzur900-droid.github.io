@@ -1484,7 +1484,11 @@ def decision_ctx(ctx):
     ("(ע175) דף הרי"ף כז::") are not."""
     ctx = re.sub(r'\((?:[^()]*\s)?[א-ת"\']{1,5}[.:\']\)|\([^()]{0,30},[^()]{0,20}\)', " ", ctx)
     ctx = re.sub(r'\[[א-ת"\']{1,5}[.:]\]', " ", ctx)
-    ctx = re.sub(r'^(?:\(ע\d+\)\s*)?(?:דף הרי"ף\s+)?[א-ת"]{1,4}[.:]{1,2}:?\s+', "", ctx)
+    # (a short dibbur is no daf mark: of "כשרה. לכהונה:" only "לכהונה" was left, and the first
+    # "לכהונה" of the masechet was made bold in its place)
+    head = re.sub(r'^(?:\(ע\d+\)\s*)?(?:דף הרי"ף\s+)?[א-ת"]{1,4}[.:]{1,2}:?\s+', "", ctx)
+    if len(head.split()) > 3 or re.match(r'\(ע\d+\)|דף הרי"ף', ctx):
+        ctx = head
     ctx = re.sub(r'^(?:\(רי"ף \S+\)\s*)?(?:פרק\s+(?:פרק\s+)?\S+\s+)?סימן\s+\S+?:\s*', "", ctx)
     ctx = re.sub(r'\((?:שם|סי\' [א-ת"]{1,4}|פ"[א-ת]|פ[א-ת]"[א-ת])\):?', " ", ctx)
     return [x for x in (norm(x) for x in ctx.split()) if re.search("[א-ת]", x)]
