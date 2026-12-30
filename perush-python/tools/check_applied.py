@@ -32,7 +32,9 @@ def main(masechet, path):
         ww, cw = decision_ctx(p[3]), decision_ctx(p[4])
         off = next(find(cw, ww), None) if ww else None
         hits = [] if off is None else [(i, q + off) for i, (w, _t, _d) in enumerate(comm) if cw[0] in w for q in find(w, cw)]
-        lost += not hits
+        if not hits:   # שלוש הכרעות אבדו כך בשקט: "ל:: פרנסה. נדוניא:"
+            lost += 1
+            print("לא אותר |", line.strip()[:200])
         placed += [(i, a, a + len(ww), p) for i, a in hits]
     said = {}
     for i, a, b, p in placed:

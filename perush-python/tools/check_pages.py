@@ -26,6 +26,7 @@ if __name__ == "__main__":
         for l in pg["text"]:
             for ref in getattr(l, "refs", [l.unit.ref]): on.setdefault(ref, set()).add(q)
     n = far = no = 0; prev = -1
+    ALL = [w.text for u in book.units for w in u.words]
     for e in book.comm:
         k, c0 = src[id(e)], e.get("c_start")
         s = " ".join(str(t[0]) for t in e["tokens"][:9])
@@ -47,6 +48,8 @@ if __name__ == "__main__":
         D = [h(t[0]) for t in e["tokens"][:e["dh_len"]] if t[1] not in ("src", "gem") and h(t[0]) not in ("", "וכו", "כו", "גמ", "מתני")]
         best = max(range(len(Z)), key=lambda i: sum(difflib.SequenceMatcher(None, x, h(y)).ratio() for x, y in zip(D, Z[i:i + len(D)])) * (1 + i / 1e6))
         print(">> " if 0 > d and best + len(D) < len(Z) - 3 or d > 0 else "   ", " ".join(Z[best:best + len(D) + 2]), "||", end=" ")
+        ca = e.get("_at") if e.get("_at") is not None else (book.c_at[book.comm.index(e)] if getattr(book, "c_at", None) else None)
+        print("מקומו:", " ".join(ALL[max(0, ca - 2):ca + 5]) if ca is not None else "אין", "||", end=" ")
         print("[%d/%d]" % (best, len(Z)), end=" "); print("עמוד רי\"ף", p + 1, "הלשון ב", at, "הקטע שלו ב", sorted(x - p for x in on.get(e["para"], ())), "|", k, e["daf"], "|", s)
     # מה שהעימוד עצמו יודע: דיבור שמקומו נמצא, ונדפס בעמוד אחר; ודיבור שמקומו לא נמצא כלל
     for x in shas.check_layout(book, last["pages"] and [], pages):

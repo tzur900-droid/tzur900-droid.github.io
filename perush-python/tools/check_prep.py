@@ -37,6 +37,8 @@ def main(paths):
         w = [str(x[0]) for x in t]
         near = lambda k, a=4, b=5: f"{part} {i}: " + " ".join(w[max(0, k - a):k + b])
         s = " ".join(w)
+        for x in re.finditer(r"[\[({]\s|\s[\])}]|\s[.,:;]+(?=\s|$)", s):
+            out["רווח בתוך סוגריים או לפני נקודה"].append(f"{part} {i}: " + s[max(0, x.start() - 30):x.end() + 15])
         for a, b in ("()", "[]", "{}"):
             if s.count(a) != s.count(b):
                 k = next((k for k, x in enumerate(w) if a in x or b in x), 0)

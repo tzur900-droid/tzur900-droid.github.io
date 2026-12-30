@@ -1487,7 +1487,8 @@ def decision_ctx(ctx):
     # (a short dibbur is no daf mark: of "כשרה. לכהונה:" only "לכהונה" was left, and the first
     # "לכהונה" of the masechet was made bold in its place)
     head = re.sub(r'^(?:\(ע\d+\)\s*)?(?:דף הרי"ף\s+)?[א-ת"]{1,4}[.:]{1,2}:?\s+', "", ctx)
-    if len(head.split()) > 3 or re.match(r'\(ע\d+\)|דף הרי"ף', ctx):
+    # ("ל:: פרנסה. נדוניא:", "נא.: עסיקין. עוררין:": two marks together are a daf's, however short the rest)
+    if len(head.split()) > 3 or re.match(r'\(ע\d+\)|דף הרי"ף|[א-ת"]{1,4}(?:::|\.:)\s', ctx):
         ctx = head
     ctx = re.sub(r'^(?:\(רי"ף \S+\)\s*)?(?:פרק\s+(?:פרק\s+)?\S+\s+)?סימן\s+\S+?:\s*', "", ctx)
     ctx = re.sub(r'\((?:שם|סי\' [א-ת"]{1,4}|פ"[א-ת]|פ[א-ת]"[א-ת])\):?', " ", ctx)
@@ -1596,10 +1597,13 @@ def bold_decisions(m, comm, rosh=None, path=None):
         # references in brackets "(נדה מו.)" are not words of the text (src), nor the line head
         # "דף הרי"ף ז.:" a reader may copy with the context
         ww, cw = decision_ctx(words), decision_ctx(ctx)
-        found = False
+        found = found_all = False
         for toks in seqs[part]:
             idx = [k for k in range(len(toks)) if isinstance(toks[k][0], str) and toks[k][1] not in ("gem", "src")]
             tn = [norm(toks[k][0]) for k in idx]
+            if found_all and tn != cw:
+                continue
+            found = False
             for q in range(len(tn) - len(cw) + 1):
                 if tn[q:q + len(cw)] != cw:
                     continue
@@ -1617,8 +1621,11 @@ def bold_decisions(m, comm, rosh=None, path=None):
                         break
                 if found:
                     break
-            if found:
+            # (the same short comment stands twice, "ולבסוף. כשנתחרט:" - every one of them is decided)
+            if found and part != "comm":
                 break
+            found_all = found_all or found
+        found = found or found_all
         if not found:
             hit = near_match([(toks, [(k, norm(toks[k][0])) for k in range(len(toks))
                                       if isinstance(toks[k][0], str) and toks[k][1] not in ("gem", "src", "star")])
@@ -5033,6 +5040,16 @@ class Book:
                 return cs, h, T
         return None
 
+    def off_label(self, a, b):
+        """The end b of a page from word a, moved back off a label (גמ', מתני') that would be
+        its last word."""
+        while a + 1 < b < self.total:
+            k = self.unit_at(b - 1)
+            if not getattr(self.units[k].words[b - 1 - self.off[k]], "keep_next", False):
+                break
+            b -= 1
+        return b
+
     def compose(self, a, b, cptr, comm_only=False):
         """A page of the Rif from word a to b with the commentary from cptr. As on a page of
         the Gemara: the commentary's first lines (ktop) across its two columns at the top,
@@ -5041,6 +5058,9 @@ class Book:
         under it."""
         Wt = self.W - 2 * (self.cw + self.gap)
         narrow = lambda y: (self.cw + self.gap, Wt)
+        # (a label, גמ' or מתני', never the last word of the page: it goes over with the words
+        # it opens, as at the end of a line)
+        b = self.off_label(a, b)
         r = {"a": a, "b": b, "cptr": cptr, "at_end": b >= self.total}
         if b > a and not comm_only:
             last_unit = self.unit_at(b - 1)
@@ -5374,6 +5394,8 @@ class Book:
         first_new = bisect.bisect_left(self.c_pmax, r["b"])
         th = r["th"]
         for x in range(r["b"] + 1, min(self.total - 1, r["b"] + 60) + 1):
+            if self.off_label(a, x) != x:
+                continue
             due = bisect.bisect_left(self.c_pmax, x)
             while due > first_new + 1 and self.c_at[due - 1] is None:
                 due -= 1
@@ -8411,6 +8433,9 @@ def check_layout(book, rosh_pages, rif_pages):
             for l in col:
                 if len(l.words) > 1 and getattr(l.words[-1], "keep_next", False):
                     out.append({"kind": "label_end", "page": off + n + 1, "detail": "גמ'/מתני' בסוף שורה"})
+        # (nor of the page)
+        if not last and pg["text"] and getattr(pg["text"][-1].words[-1], "keep_next", False):
+            out.append({"kind": "label_end", "page": off + n + 1, "detail": "גמ'/מתני' בסוף העמוד"})
         # no line of the Rif on a line of the commentary
         R, cw = book.W, book.wide
         boxes = [(R - l.right - l.width, R - l.right, l.y, l.y + l.h) for l in pg["text"]]
@@ -8629,6 +8654,9 @@ def prepare_masechet(root, m, fix=None):
         report.append(f"ב{comm_name} {len(_wd)} דיבורי המתחיל הושלמו לפי לשון הרי\"ף: " + " | ".join(_wd))
         _rs = sources(root, m).get("rashi")
         _de, _dm = dibbur_ends(m, comm, rif, parse_rashi(read(_rs[0])) if _rs else None)
+        # (words that were the dibbur's when the decisions were made, and are not any more:
+        # "צרתה חולצת. שאין קדושיה | קדושי תורה" stayed half plain)
+        bold_decisions(m, [e for e, w in zip(comm, _was) if e.get("dh_len", 0) < w], None, BOLD_REVIEW)
         report.append(f"{len(_de)} דיבורי המתחיל שגבולם תוקן: " + " | ".join(_de) + (" || לא נמצאו: " + " | ".join(_dm) if _dm else ""))
     unnest_refs([e["tokens"] for e in comm])
     _rp = refs_past_end(rosh, rif, comm, m)
@@ -8670,8 +8698,12 @@ def prepare_masechet(root, m, fix=None):
     def lone_stops(toks, holder=None):
         k = 1
         while k < len(toks):
-            if re.fullmatch(r"[.,:]+", str(toks[k][0])) and toks[k - 1][1] not in ("star", "gem"):
-                toks[k - 1][0] = re.sub(r"[.,:]+$", "", str(toks[k - 1][0])) + toks[k][0][-1]
+            w = str(toks[k][0])
+            # (after a star, "להחמיר * :": to the word before the star; a closing bracket with a
+            # space before it, "[לפי מעות ]:", to its word too)
+            q_ = k - 2 if k > 1 and toks[k - 1][1] == "star" else k - 1
+            if re.fullmatch(r"[.,:]+|[\])}]+[.,:]*", w) and toks[q_][1] not in ("star", "gem"):
+                toks[q_][0] = str(toks[q_][0]) + w if w[0] in "])}" else re.sub(r"[.,:]+$", "", str(toks[q_][0])) + w[-1]
                 toks.pop(k)
                 if holder and holder.get("dh_len", 0) > k:
                     holder["dh_len"] -= 1
@@ -8707,6 +8739,13 @@ def prepare_masechet(root, m, fix=None):
             lone_stops(p_)
     for p_ in rif + comm:
         lone_stops(p_["tokens"], p_)
+    # (a siman of the Rosh that ends with no stop at all, "כתבתי בפ\"ק דב\"ק": the colon that ends
+    # every other siman; not one cut in the middle of a sentence, "קילא ליה מנדה דהא")
+    for x in rosh:
+        t = next((t for p_ in reversed(x["paras"]) for t in reversed(p_)), None)
+        if t is not None and t[1] not in ("gem", "src", "star", "hadran", "label") and re.fullmatch(r"[א-ת'\"״׳]+", str(t[0])) \
+                and norm(str(t[0])) not in ("דהא", "כי", "אבל", "אלא", "דאמר", "ואמר", "אמר", "אי"):
+            t[0] = str(t[0]) + ":"
     # (גמ' and מתני' that open a paragraph: the label's font, whatever a rule made of them)
     # (in the Rif too: "[טו:] מתני' ומודה ר' יהושע")
     # (the Rif's "מתניתין דקתני" written in full is his own talk of the Mishna, no label)
@@ -8945,19 +8984,38 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
         for l in pg["text"]:
             for ref in getattr(l, "refs", [l.unit.ref]):
                 para_page.setdefault(ref, n)          # the Rif's own numbering, from א
-    three = lambda ws: [tuple(ws[k:k + 3]) for k in range(len(ws) - 2)]
-    page_threes = [set(three([norm(w.text) for l in pg["text"] for w in l.words if norm(w.text)])) for pg in rif_pages]
+    # the Rif's letters as printed, and where each page of it begins in them
+    letters_of = lambda ws: re.sub("[^א-ת]", "", "".join(ws))
+    rif_letters, page_from = "", []
+    for pg in rif_pages:
+        page_from.append(len(rif_letters))
+        rif_letters += letters_of(w.text for l in pg["text"] for w in l.words)
 
     def words_page(i, t):
-        """The page of the Rif where the siman's opening words are, when they are not on the
-        page where its passage begins but by it (a passage that goes on over a page or two)."""
+        """The page of the Rif where the siman's opening words begin, when they are not on the
+        page where its passage begins but by it (a passage that goes on over a page or two;
+        a siman that begins in the middle of one). By the letters: the place in the Rif by
+        that page that has the most of the siman's first words one after another."""
         if t is None:
             return None
-        ws = [norm(x[0]) for p in rosh[i]["paras"] for x in p if x[1] not in ("gem", "src", "star", "label")]
-        g = three([w for w in ws if w][:24])
-        score = {k: sum(x in page_threes[k] for x in g) for k in range(max(0, t - 2), min(len(rif_pages), t + 3))}
-        best = max(score, key=lambda k: (score[k], -abs(k - t)))
-        return best if score[best] >= 3 and score[best] > 1.5 * score[t] else t
+        h = letters_of(x[0] for p in rosh[i]["paras"] for x in p if x[1] not in ("gem", "src", "star", "label"))[:150]
+        n_ = len(rif_pages)
+        lo = page_from[max(0, t - 3)]
+        hi = page_from[t + 5] if t + 5 < n_ else len(rif_letters)
+        hits = {}
+        for p_ in range(len(h) - 8):
+            q = rif_letters.find(h[p_:p_ + 9], lo, hi)
+            while q >= 0:
+                hits.setdefault(q - p_, []).append(p_)
+                q = rif_letters.find(h[p_:p_ + 9], q + 1, hi)
+        if not hits:
+            return t
+        near = {d: sum(len(v) for e, v in hits.items() if abs(e - d) <= 50) for d in hits}
+        here = lambda q: bisect.bisect_right(page_from, q) - 1
+        d = max(near, key=lambda d: (near[d], -abs(here(d) - t)))
+        if near[d] < 9:
+            return t
+        return here(min(e + min(v) for e, v in hits.items() if abs(e - d) <= 50))
 
     # in the Rosh's margin, by the line where a siman begins: the page of the Rif where its
     # passage is (when it is not the page named before it)
