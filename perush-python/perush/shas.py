@@ -193,24 +193,33 @@ def place_between(e, words, lo, hi):
     while skip < len(toks) and norm(toks[skip][0]) in intro:
         skip += 1
     stop = next((i for i, (w, k) in enumerate(toks) if k >= n - 1 and k < n and re.search(r"[.:]$", w)), None)
-    if stop is not None:
-        dh = [w for w, _k in toks[skip:stop + 1]]
-    elif skip:
-        dh = [w for w, _k in toks[skip:skip + 6]]
-    else:
-        return None
-    cut = next((i for i, w in enumerate(dh) if norm(w) in ("וכו", "כו", "וגו", "ע")), None)
+    etc = ("וכו", "כו", "וגו", "ע")
+    while skip < len(toks) and skip and norm(toks[skip][0]) in etc:
+        skip += 1
+    # (no stop and no opening: the commentator's own talk, unless it is the Rif's words
+    # nearly all: "והני מילי באשת כהן דליכא אלא חד")
+    prose = stop is None and not skip
+    dh = [w for w, _k in (toks[skip:stop + 1] if stop is not None else toks[skip:skip + 6])]
+    cut = next((i for i, w in enumerate(dh) if norm(w) in etc), None)
     dh = (dh[:cut] if cut is not None else dh)[:6]
-    if not dh or (stop is None and len(dh) < 4):
+    if not dh or (stop is None and len(dh) < (6 if prose else 4)):
         return None
+    if len(dh) == 1 and hi - lo > 900:
+        return None
+    tail = lambda x: re.sub("[אה]$", "", x)
+    pairs = []
     best = None
     for q in range(lo, hi + 1):
         if len(dh) == 1:
             r = same(dh[0], words[q])
             # (one word: of its own letters, a letter or two about it; not only like it --
             # "אדרכתא" is not "אריכא")
-            a_, b_ = (re.sub("[וי]", "", core(x)) for x in (dh[0], words[q]))
-            if len(a_) >= 3 and r >= 0.8 and (r >= 0.95 or a_ in b_ or b_ in a_ or r >= 0.88) and (best is None or r > best[0]):
+            a_, b_ = (tail(re.sub("[וי]", "", core(x))) for x in (dh[0], words[q]))
+            n_ = len(core(dh[0]))
+            near = r >= 0.95 or (len(b_) - len(a_) <= 2 and a_ in b_) or (len(a_) - len(b_) <= 2 and b_ in a_)
+            like = n_ >= 4 and min(len(a_), len(b_)) >= 3 and abs(len(a_) - len(b_)) <= 1 and a_[0] == b_[0]
+            if (core(dh[0]) == core(words[q]) and n_ >= 3 or r >= 0.75 and n_ >= 3 and min(len(a_), len(b_)) >= 2
+                    and (near and (n_ >= 4 or len(a_) >= 3) or like)) and (best is None or r > best[0]):
                 best = (r, q)
             continue
         if same(dh[0], words[q]) < 0.75 and (len(dh) < 3 or same(dh[1], words[q]) < 0.75):
@@ -222,8 +231,15 @@ def place_between(e, words, lo, hi):
                 got += m[0]
                 p = -m[1]
         r = got / len(dh)
-        if r >= (0.8 if len(dh) <= 2 else 0.62 if stop is not None else 0.75) and (best is None or r > best[0] + 0.05):
+        if q < hi and same(dh[0], words[q]) >= 0.95 and same(dh[1], words[q + 1]) >= 0.95:
+            pairs.append(q + 1)
+        if r >= (0.8 if len(dh) <= 2 or prose else 0.62 if stop is not None else 0.75) and (best is None or r > best[0] + 0.05):
             best = (r, p)
+    # (its first two words as they are, once only: "כה תאמרו אביך צוה" for the Rif's "כה
+    # תאמרו ליוסף וגו'")
+    if best is None and stop is not None and len(pairs) == 1 and min(len(core(x)) for x in dh[:2]) >= 2 \
+            and sum(len(core(x)) for x in dh[:2]) >= 6:
+        return pairs[0]
     return best and best[1]
 
 
@@ -4863,7 +4879,7 @@ class Book:
                 q = None
                 if max(low_, a0) <= min(after[i], a1):
                     q = place_between(e, flat, max(low_, a0), min(after[i], a1))
-                if q is None and after[i] - low_ <= 900:
+                if q is None and after[i] - low_ <= 2500:
                     q = place_between(e, flat, low_, after[i])
                 if q is None:
                     continue
