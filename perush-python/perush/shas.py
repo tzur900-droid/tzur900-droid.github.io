@@ -1708,7 +1708,10 @@ def typo_decisions(m, rosh, rif, comm, path=TYPOS_REVIEW, lines=None):
                         return seq[:q] + [x for x in b if x] + seq[q + len(a):]
                 return seq
             for dm, dp, a, b in done:
-                if dm == mm and dp == part and a != me:
+                # (the same misprint twice in the words around it, "לא ממשפהת נכפין ולא ממשפהת
+                # מצורעים", the first corrected already: the second is still to do)
+                twice = sum(cw[q:q + len(me)] == me for q in range(len(cw))) > 1
+                if dm == mm and dp == part and (a != me or twice):
                     cw = put(cw, a, b)
             cr = [x for x in put(cw, me, new_) if x]
             texts = [[x for x in (norm(t[0]) for t in toks if isinstance(t[0], str) and t[1] not in ("gem", "src")) if x]
@@ -7079,11 +7082,16 @@ def split_glued_words(rosh, rif, comm, counts):
                     k += 1
                     continue
                 core_, best = m_.group(2), None
+                # (a whole word with letters joined before it, rare only in this form, is no two
+                # words: "דעד שמטהרה", "דלא להויין", "ותיבעל בליל ששי", "איצטרובילי דרחייא")
+                whole = any(set(core_[:i]) <= set("ומשהכלבד") and len(core_) - i >= 4 and one[core_[i:]] >= 3
+                            for i in (1, 2, 3))
                 for i in range(2, len(core_) - 2):
                     a, b = core_[:i], core_[i:]
                     a = a[:-1] + FINAL.get(a[-1], a[-1])
                     sc = two[(a, b)]
-                    ok = sc >= 3 and one[a] >= 30 and one[b] >= 5
+                    ok = sc >= 3 and one[a] >= 30 and one[b] >= 5 and (
+                        not whole or a in ("של", "כל", "בכל", "וכל", "לא", "ולא", "שלא", "דלא", "הוא"))
                     if ok and (best is None or sc > best[0]):
                         best = (sc, a, b)
                 if best:
