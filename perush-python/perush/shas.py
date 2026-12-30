@@ -4854,25 +4854,36 @@ class Book:
             self.c_pmax.append(at if at is not None else (self.c_pmax[-1] if self.c_pmax else -1))
         # (the same words twice in a passage: a comment found further on than the comments
         # after it takes the place of its words before theirs, where they are there too)
-        lim = float("inf")
-        for i in range(len(self.c_at) - 1, -1, -1):
-            at = self.c_at[i]
-            if at is not None and at > lim and dhs[i]:
-                k, dh = dhs[i]
-                ws = loose_of[k]
-                qs = [q for q in range(len(ws) - len(dh) + 1) if ws[q:q + len(dh)] == dh
-                      and self.off[k] + q + len(dh) - 1 <= lim]
-                if qs:
-                    at = self.off[k] + qs[-1] + len(dh) - 1
-                    self.c_at[i] = self.c_pmax[i] = at
-                else:
-                    # (its words only further on, after the words of the comments that come
-                    # after it: not its place -- the same words said again later; it goes
-                    # with the comments around it)
-                    self.c_at[i] = None
-                    at = None
-            if at is not None:
-                lim = min(lim, at)
+        # (one comment found too early -- "ההוא גברא כו' קטינא דארעא", by the "ההוא גברא" of the
+        # case before -- among several in their order: it is the one out of place, not they. The
+        # longest run of places going forward stays; the rest are looked for again)
+        def in_order(at_, pm_):
+            """The places settled in the commentary's order -> those left with none."""
+            lim, lost = float("inf"), set()
+            for i in range(len(at_) - 1, -1, -1):
+                at = at_[i]
+                if at is not None and at > lim and dhs[i]:
+                    k, dh = dhs[i]
+                    ws = loose_of[k]
+                    qs = [q for q in range(len(ws) - len(dh) + 1) if ws[q:q + len(dh)] == dh
+                          and self.off[k] + q + len(dh) - 1 <= lim]
+                    if qs:
+                        at = self.off[k] + qs[-1] + len(dh) - 1
+                        at_[i] = pm_[i] = at
+                    else:
+                        # (its words only further on, after the words of the comments that come
+                        # after it: not its place -- the same words said again later; it goes
+                        # with the comments around it)
+                        at_[i] = at = None
+                        lost.add(i)
+                if at is not None:
+                    lim = min(lim, at)
+            return lost
+
+        lost = in_order(list(self.c_at), list(self.c_pmax))
+        for i in self.off_run(self.c_at, lost):
+            self.c_at[i] = None
+        in_order(self.c_at, self.c_pmax)
         # (and those not found: again, between the comments found before and after them,
         # where a dibbur written otherwise than the Rif has it can be told; without it such a
         # comment went only by its order, and over a turn of the page could be printed a
@@ -4909,6 +4920,31 @@ class Book:
         # the end of each comment's words
         starts = [e["c_start"] for e in self.comm] + [len(self.cwords)]
         self.c_ends = starts[1:]
+
+    @staticmethod
+    def off_run(at, lost):
+        """The single places (None: not found) that go back before two or more of the places
+        found just before them, where those would be left with none (lost) for it, and are
+        not in the longest run of places going forward. -> their indices."""
+        found = [i for i, a in enumerate(at) if a is not None]
+        ends, idx, back = [], [], {}
+        for i in found:
+            k = bisect.bisect_right(ends, at[i])
+            back[i] = idx[k - 1] if k else None
+            ends[k:k + 1] = [at[i]]
+            idx[k:k + 1] = [i]
+        run, i = set(), idx[-1] if idx else None
+        while i is not None:
+            run.add(i)
+            i = back[i]
+        kept = [i for i in found if i in run]
+        over = {}
+        for i in found:
+            if i not in run:
+                n = bisect.bisect_left(kept, i)
+                over[i] = {j for j in kept[max(0, n - 12):n] if at[j] > at[i] and j in lost}
+        # (more of them than of those that would go: two against two, the later ones stay)
+        return [i for i, o in over.items() if len(o) >= 2 and len(o) > sum(bool(o & p) for p in over.values())]
 
     def c_until(self, b):
         """How many commentary words belong to the Rif before word b: the comments whose
@@ -9007,23 +9043,35 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
         if t is None:
             return None
         h = letters_of(x[0] for p in rosh[i]["paras"] for x in p if x[1] not in ("gem", "src", "star", "label"))[:150]
-        n_ = len(rif_pages)
         lo = page_from[max(0, t - 3)]
-        hi = page_from[t + 5] if t + 5 < n_ else len(rif_letters)
+        hi = page_from[t + 5] if t + 5 < len(rif_pages) else len(rif_letters)
+        here = lambda q: bisect.bisect_right(page_from, q) - 1
         hits = {}
         for p_ in range(len(h) - 8):
             q = rif_letters.find(h[p_:p_ + 9], lo, hi)
             while q >= 0:
                 hits.setdefault(q - p_, []).append(p_)
                 q = rif_letters.find(h[p_:p_ + 9], q + 1, hi)
-        if not hits:
-            return t
         near = {d: sum(len(v) for e, v in hits.items() if abs(e - d) <= 50) for d in hits}
-        here = lambda q: bisect.bisect_right(page_from, q) - 1
-        d = max(near, key=lambda d: (near[d], -abs(here(d) - t)))
-        if near[d] < 9:
-            return t
-        return here(min(e + min(v) for e, v in hits.items() if abs(e - d) <= 50))
+        top = max(near.values(), default=0)
+        # (words the Rif has not: by the passage, and never back to a page before)
+        rest = t if last_target is None or t >= last_target else None
+        # (of the places nearly as long as the longest, the one that begins soonest in the
+        # siman; then the longest; then the nearest to the passage)
+        follow = para_page.get(al[i + 1]) if i + 1 < len(al) else None
+        found = []
+        for d in near:
+            if near[d] < max(9, .6 * top):
+                continue
+            a_, e_ = min((min(v), e) for e, v in hits.items() if abs(e - d) <= 50)
+            pg_ = here(e_ + a_)
+            # (a few words that are not at the head of the siman; a short piece said again on
+            # a page before the last mark, or on past the page of the next siman: not its place)
+            if near[d] < 17 and a_ or near[d] < 45 and rest is not None and last_target is not None and pg_ < last_target \
+                    or near[d] < 45 and follow is not None and t <= follow < pg_:
+                continue
+            found.append((a_ // 10, -near[d], abs(pg_ - t), pg_))
+        return min(found)[3] if found else rest
 
     # in the Rosh's margin, by the line where a siman begins: the page of the Rif where its
     # passage is (when it is not the page named before it)
