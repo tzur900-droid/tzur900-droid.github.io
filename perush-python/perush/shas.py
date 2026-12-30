@@ -4880,37 +4880,44 @@ class Book:
                     lim = min(lim, at)
             return lost
 
-        lost = in_order(list(self.c_at), list(self.c_pmax))
-        for i in self.off_run(self.c_at, lost):
-            self.c_at[i] = None
-        in_order(self.c_at, self.c_pmax)
         # (and those not found: again, between the comments found before and after them,
         # where a dibbur written otherwise than the Rif has it can be told; without it such a
         # comment went only by its order, and over a turn of the page could be printed a
         # page before its words or after them)
         flat = [w.text for u in units for w in u.words]
-        nxt, after = len(flat) - 1, [0] * len(self.c_at)
-        for i in range(len(self.c_at) - 1, -1, -1):
-            after[i] = nxt
-            if self.c_at[i] is not None:
-                nxt = self.c_at[i]
-        low_ = 0
-        for i, e in enumerate(self.comm):
-            if self.c_at[i] is None:
-                k = unit_k.get(e["para"])
-                if k is None:
-                    continue
-                a0, a1 = self.off[k], self.off[k] + len(units[k].words) - 1
-                q = None
-                if max(low_, a0) <= min(after[i], a1):
-                    q = place_between(e, flat, max(low_, a0), min(after[i], a1))
-                if q is None and after[i] - low_ <= 2500:
-                    q = place_between(e, flat, low_, after[i])
-                if q is None:
-                    continue
-                self.c_at[i] = self.c_pmax[i] = q
-                self.c_near = getattr(self, "c_near", []) + [(i, q)]
-            low_ = max(low_, self.c_at[i])
+
+        def between(at_, pm_):
+            nxt, after, got = len(flat) - 1, [0] * len(at_), []
+            for i in range(len(at_) - 1, -1, -1):
+                after[i] = nxt
+                if at_[i] is not None:
+                    nxt = at_[i]
+            low_ = 0
+            for i, e in enumerate(self.comm):
+                if at_[i] is None:
+                    k = unit_k.get(e["para"])
+                    if k is None:
+                        continue
+                    a0, a1 = self.off[k], self.off[k] + len(units[k].words) - 1
+                    q = None
+                    if max(low_, a0) <= min(after[i], a1):
+                        q = place_between(e, flat, max(low_, a0), min(after[i], a1))
+                    if q is None and after[i] - low_ <= 2500:
+                        q = place_between(e, flat, low_, after[i])
+                    if q is None:
+                        continue
+                    at_[i] = pm_[i] = q
+                    got.append((i, q))
+                low_ = max(low_, at_[i])
+            return got
+
+        at_, pm_ = list(self.c_at), list(self.c_pmax)
+        lost = in_order(at_, pm_)
+        between(at_, pm_)
+        for i in self.off_run(self.c_at, {i for i in lost if at_[i] is None}):
+            self.c_at[i] = None
+        in_order(self.c_at, self.c_pmax)
+        self.c_near = getattr(self, "c_near", []) + between(self.c_at, self.c_pmax)
         # (in the commentary's order: a comment on a place further on, among comments on
         # this one, goes with them; each at the latest where the comments after it are)
         low = float("inf")
