@@ -18,6 +18,7 @@ import bisect
 import functools
 import html
 import os
+import difflib
 import re
 from dataclasses import dataclass
 
@@ -152,6 +153,78 @@ def near_dibbur(e, rif, start=0):
             if best is None or v > best[0]:
                 best = (v, ref[q][1], ref[min(p, q + 3)][1])
     return best and best[1:]
+
+
+def place_between(e, words, lo, hi):
+    """Where the dibbur of e is in the Rif's words lo..hi (between the comments before and
+    after it that were found), written there with other letters about it: "נפצעו" for the
+    Rif's "שנפצעו", "ואפי' נקבו" for "ואפילו ניקבו", or after an opening of the commentator's
+    own ("גרסי' בגמ' ..."). -> the word it ends on, or None."""
+    def core(w):
+        return re.sub("[^א-ת]", "", str(w))
+    def same(a, b):
+        x, y = core(a), core(b)
+        if not x or not y:
+            return 0.0
+        if x == y:
+            return 1.0
+        for u, v, r in ((x, y, a), (y, x, b)):
+            if str(r).rstrip(".:,").endswith("'") and len(u) >= 2 and v.startswith(u):
+                return 0.95
+        x1, y1 = re.sub("[וי]", "", x), re.sub("[וי]", "", y)
+        if len(x1) >= 2 and x1 == y1:
+            return 0.95
+        if min(len(x1), len(y1)) >= 3:
+            for u, v in ((x1, y1), (y1, x1)):
+                # (letters before it, a plural or a pronoun after it)
+                if v.endswith(u) and len(v) - len(u) <= 2:
+                    return 0.9
+                if v.startswith(u) and len(v) - len(u) <= 2:
+                    return 0.8
+            r = difflib.SequenceMatcher(None, x1, y1).ratio()
+            return r if r >= 0.75 else 0.0
+        return 0.0
+    n = e.get("dh_len", 0)
+    toks = [(str(t[0]), k) for k, t in enumerate(e["tokens"][:n + 9]) if t[1] not in ("gem", "src") and core(t[0])
+            and not str(t[0]).startswith("(")]
+    intro = {norm(x) for x in ("גמ'", "גמרא", "מתני'", "מתניתין", "גרסי'", "גרסינן", "וגרסי'", "וגרסינן", "בגמ'", "בגמרא", "ובגמ'",
+                               "ובגמרא", "תו", "התם", "עלה", "פיסקא", "פסקא", "ואמרי'", "ואמרינן", "דאמרינן", "אמרינן", "שם", "איתמר")}
+    skip = 0
+    while skip < len(toks) and norm(toks[skip][0]) in intro:
+        skip += 1
+    stop = next((i for i, (w, k) in enumerate(toks) if k >= n - 1 and k < n and re.search(r"[.:]$", w)), None)
+    if stop is not None:
+        dh = [w for w, _k in toks[skip:stop + 1]]
+    elif skip:
+        dh = [w for w, _k in toks[skip:skip + 6]]
+    else:
+        return None
+    cut = next((i for i, w in enumerate(dh) if norm(w) in ("וכו", "כו", "וגו", "ע")), None)
+    dh = (dh[:cut] if cut is not None else dh)[:6]
+    if not dh or (stop is None and len(dh) < 4):
+        return None
+    best = None
+    for q in range(lo, hi + 1):
+        if len(dh) == 1:
+            r = same(dh[0], words[q])
+            # (one word: of its own letters, a letter or two about it; not only like it --
+            # "אדרכתא" is not "אריכא")
+            a_, b_ = (re.sub("[וי]", "", core(x)) for x in (dh[0], words[q]))
+            if len(a_) >= 3 and r >= 0.8 and (r >= 0.95 or a_ in b_ or b_ in a_ or r >= 0.88) and (best is None or r > best[0]):
+                best = (r, q)
+            continue
+        if same(dh[0], words[q]) < 0.75 and (len(dh) < 3 or same(dh[1], words[q]) < 0.75):
+            continue
+        p, got = q - 1, 0.0
+        for x in dh:
+            m = max(((same(x, words[j]), -j) for j in range(p + 1, min(hi + 1, p + 4))), default=(0.0, 0))
+            if m[0] >= 0.75:
+                got += m[0]
+                p = -m[1]
+        r = got / len(dh)
+        if r >= (0.8 if len(dh) <= 2 else 0.62 if stop is not None else 0.75) and (best is None or r > best[0] + 0.05):
+            best = (r, p)
+    return best and best[1]
 
 
 def is_hadran(toks, k):
@@ -4770,6 +4843,33 @@ class Book:
                     at = None
             if at is not None:
                 lim = min(lim, at)
+        # (and those not found: again, between the comments found before and after them,
+        # where a dibbur written otherwise than the Rif has it can be told; without it such a
+        # comment went only by its order, and over a turn of the page could be printed a
+        # page before its words or after them)
+        flat = [w.text for u in units for w in u.words]
+        nxt, after = len(flat) - 1, [0] * len(self.c_at)
+        for i in range(len(self.c_at) - 1, -1, -1):
+            after[i] = nxt
+            if self.c_at[i] is not None:
+                nxt = self.c_at[i]
+        low_ = 0
+        for i, e in enumerate(self.comm):
+            if self.c_at[i] is None:
+                k = unit_k.get(e["para"])
+                if k is None:
+                    continue
+                a0, a1 = self.off[k], self.off[k] + len(units[k].words) - 1
+                q = None
+                if max(low_, a0) <= min(after[i], a1):
+                    q = place_between(e, flat, max(low_, a0), min(after[i], a1))
+                if q is None and after[i] - low_ <= 900:
+                    q = place_between(e, flat, low_, after[i])
+                if q is None:
+                    continue
+                self.c_at[i] = self.c_pmax[i] = q
+                self.c_near = getattr(self, "c_near", []) + [(i, q)]
+            low_ = max(low_, self.c_at[i])
         # (in the commentary's order: a comment on a place further on, among comments on
         # this one, goes with them; each at the latest where the comments after it are)
         low = float("inf")
