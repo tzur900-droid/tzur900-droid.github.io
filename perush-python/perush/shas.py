@@ -8676,7 +8676,7 @@ def stray_comments(book, rif_pages, reach=8):
         e = comm[k]
         j, c0 = e.get("para"), e.get("c_start")
         k += 1
-        if j is None or c0 is None or not e.get("dh_len") or dibbur_in(e, words[j]):
+        if j is None or c0 is None or not e.get("dh_len") or dibbur_in(e, words[j]) or dibbur_inflected(e, words[j]):
             continue
         page = bisect.bisect_right(cs, c0) - 1
         at = [q for q in range(max(0, j - reach), min(len(rif), j + reach + 1)) if q != j and dibbur_in(e, words[q])]
@@ -8719,6 +8719,21 @@ def stray_comments(book, rif_pages, reach=8):
         if keeps or (n and abs(go - j) <= 2) or (len(groups) >= 3 and n):
             res += [(g, go) for g in groups]
     return res
+
+
+def dibbur_inflected(e, words):
+    """Whether the dibbur is in a passage with other endings ("ולא מאכיל", where the mishna has
+    "פוסלין ולא מאכילין"): each of its words, one after another, the same or longer or shorter
+    by an ending. Such a comment is in its place: not to be moved to where the Gemara says the
+    very words again."""
+    def same(a, b):
+        a, b = sorted((a, b), key=len)
+        return a == b or (len(a) >= 3 and b.startswith(a) and len(b) - len(a) <= 2)
+    dh = [x for x in (loose(t[0]) for t in e["tokens"][:e.get("dh_len", 0)] if t[1] not in ("gem", "src") and
+                      norm(t[0]) not in SKIP_DH and not re.match(r"וכו|כו'", str(t[0]))) if x]
+    ws = [x for x in map(loose, words) if x]
+    return len(dh) >= 2 and any(all(same(a, b) for a, b in zip(dh, ws[q:q + len(dh)]))
+                                for q in range(len(ws) - len(dh) + 1))
 
 
 def goes_on(e):
