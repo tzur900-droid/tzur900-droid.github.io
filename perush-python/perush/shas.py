@@ -296,6 +296,31 @@ def read(path):
         return f.read().replace("\r", "").split("\n")
 
 
+VILNA_ADD = os.path.join(os.path.dirname(__file__), "..", "data", "vilna_add.txt")
+
+
+def vilna_add(m, part, lines, path=VILNA_ADD):
+    """Passages the digital text lost (and its sister texts with it), given from the printed
+    page: data/vilna_add.txt, masechet | part | the words before | the passage. A place that is
+    not found is an error: the book would go out without the passage."""
+    if not os.path.exists(path):
+        return lines
+    for row in read(path):
+        f = [x.strip() for x in row.split("|")]
+        if row.startswith("#") or len(f) < 4 or f[0] != m or f[1] != part:
+            continue
+        ws = f[2].split()
+        rx = re.compile(r"(?:<[^>]*>|\s)*\s".join(re.escape(w) for w in ws) + r"(?:<[^>]*>)*")
+        at = [(k, g) for k, l in enumerate(lines) for g in rx.finditer(l)]
+        if len(at) != 1:
+            raise ValueError(f"data/vilna_add.txt: {m} {part}: {len(at)} places for: {f[2]}")
+        k, g = at[0]
+        l = lines[k]
+        new = (l[:g.end()] + " " + f[3] + " " + l[g.end():]).split("//")
+        lines = lines[:k] + [x.strip() for x in new if x.strip()] + lines[k + 1:]
+    return lines
+
+
 def gem_daf(label):
     """'(דף ב ע"א)' or 'ב.' -> a sortable number (amud)."""
     m = re.search(r"([א-ת]+)\s*(?:ע\"([אב])|([.:]))", label)
@@ -7190,7 +7215,8 @@ def split_glued_words(rosh, rif, comm, counts):
                 t = toks[k]
                 w = t[0]
                 m_ = re.fullmatch(r"([^א-ת]*)([א-ת]{6,})([^א-ת]*)", w) if isinstance(w, str) and t[1] in (False, True, "rashi", "dh") else None
-                if not m_ or one[m_.group(2)] > 1:
+                # (an infinitive cut short, "מיבעיא ליה לאחמור אנפשיה": לאחמורי, no "לא חמור")
+                if not m_ or one[m_.group(2)] > 1 or (m_.group(2)[:2] == "לא" and one[m_.group(2) + "י"] > 1):
                     k += 1
                     continue
                 core_, best = m_.group(2), None
@@ -7556,9 +7582,9 @@ def rosh_brackets(m, rosh, path=ROSH_BRACKETS):
 
 def load_masechet(root, m, found=None):
     s = sources(root, m)
-    rosh = parse_rosh(read(s["rosh"])) if s["rosh"] else []
-    rif = parse_rif(read(s["rif"])) if s["rif"] else []
-    comm = parse_comm(read(s["comm"])) if s["comm"] else []
+    rosh = parse_rosh(vilna_add(m, "rosh", read(s["rosh"]))) if s["rosh"] else []
+    rif = parse_rif(vilna_add(m, "rif", read(s["rif"]))) if s["rif"] else []
+    comm = parse_comm(vilna_add(m, "comm", read(s["comm"]))) if s["comm"] else []
     report = []
     _b, _bm = rosh_brackets(m, rosh)
     if _b or _bm:
