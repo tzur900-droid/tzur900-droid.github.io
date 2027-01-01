@@ -6,11 +6,14 @@ import bisect, os, pickle, re, sys, textwrap
 here = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(here, "../perush/shas.py"), encoding="utf-8").read()
 code = textwrap.dedent(src[src.index('    last_head = [""]\n'):src.index('    if os.environ.get("DUMP_MARKS")')])
+sys.path.insert(0, os.path.join(here, ".."))
+from perush.shas import siman_places
 letters_of = lambda ws: re.sub("[^א-ת]", "", "".join(ws))
 for m in sys.argv[2:]:
     rosh, al, para_page, text, page_from, order = pickle.load(open(f"{sys.argv[1]}/marks_{m}.pkl", "rb"))
     g = dict(rosh=rosh, al=al, para_page=para_page, rif_letters=text, page_from=page_from, rif_pages=page_from,
-             bisect=bisect, re=re, last_target=None, letters_of=letters_of)
+             bisect=bisect, re=re, last_target=None, letters_of=letters_of,
+             places=siman_places(m))
     exec(code, g)
     n = 0
     for i in order:

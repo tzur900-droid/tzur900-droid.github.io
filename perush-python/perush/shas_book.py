@@ -310,7 +310,7 @@ def contents(pw, ph, ms, books):
     lh = CONTENTS_LH
     if rows and (room - 44) // lh < len(rows) and (room - 44) / len(rows) >= 11.5:
         lh = (room - 44) / len(rows)
-    first_n = int((room - 44) // lh + 1e-6)
+    first_n = int((room - 44) / lh + 1e-6)
     other_n = int((room - 8) // lh)
     pages = [contents_page(pw, ph, rows[:first_n], first=True, lh=lh)]
     k = first_n

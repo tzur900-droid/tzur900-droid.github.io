@@ -1474,6 +1474,7 @@ BOLD_DECISIONS = os.path.join(os.path.dirname(__file__), "..", "data", "bold_dec
 BIG_HOLE = 0.10     # of the page's height: a hole up to here is let be, a bigger one costs (the user: up to 17% is fine)
 COMMIT = int(os.environ.get("COMMIT", 6))
 WIDE_BEAM = int(os.environ.get("WIDE_BEAM", 8))
+FINE_BEAM = int(os.environ.get("FINE_BEAM", 10))
 PULL_HOLE = float(os.environ.get("PULL_HOLE", 14))   # lines of commentary a page may leave empty to keep its comments with their words
 BOLD_REVIEW = os.path.join(os.path.dirname(__file__), "..", "data", "bold_review.txt")
 
@@ -4939,6 +4940,15 @@ class Book:
             self.c_at[i] = None
         in_order(self.c_at, self.c_pmax)
         self.c_near = getattr(self, "c_near", []) + between(self.c_at, self.c_pmax)
+        # (a comment with no place of its own goes with the one before it, where that one was
+        # settled in the end: left with the first guess it drew the comment before it back to
+        # a page before its words)
+        seen_ = -1
+        for k in range(len(self.c_pmax)):
+            if self.c_at[k] is None:
+                self.c_pmax[k] = max(self.c_pmax[k], seen_)
+            else:
+                seen_ = max(seen_, self.c_pmax[k])
         # (in the commentary's order: a comment on a place further on, among comments on
         # this one, goes with them; each at the latest where the comments after it are)
         low = float("inf")
@@ -5459,7 +5469,7 @@ class Book:
         -> the page, or None."""
         starts = [e["c_start"] for e in self.comm]
         first_new = bisect.bisect_left(self.c_pmax, r["b"])
-        th = r["th"]
+        th, near, opener = r["th"], None, None
         for x in range(r["b"] + 1, min(self.total - 1, r["b"] + 60) + 1):
             if self.off_label(a, x) != x:
                 continue
@@ -5467,7 +5477,7 @@ class Book:
             while due > first_new + 1 and self.c_at[due - 1] is None:
                 due -= 1
             lo, hi = max(cptr, starts[due - 1] + 12 if due else cptr), self.c_until(x) - 1
-            best = None
+            lo0, best = lo, None
             while lo <= hi:
                 k = (lo + hi) // 2
                 alt = self.short_layout(a, x, self.cwords[cptr:k], th)
@@ -5477,16 +5487,38 @@ class Book:
                     hi = k - 1
             if best is None:
                 continue
-            k, (cols, hc, text, th2, t02) = best
-            q = dict(r)
-            q.update(b=x, at_end=False, text=text, th=th2, cols=cols, n=k - cptr, mode="short", total=th2,
-                     req=self.c_until(x), avail=self.c_until(x), hc=hc, t0=t02, T=max(0.0, t02 - self.vgap / 2),
-                     cnext=k, fits=True, runs_on=True)
-            last = text[-1]
-            if self.hole(q) > 1.5 * self.lh_comm or (getattr(last, "cut", False) and last.natural < last.width * 0.85) \
-                    or self.misplaced(a, cptr, q):
-                continue
-            return q
+            # (the same with a little less of the comment: where the last line of the Rif comes
+            # out full)
+            for k in range(best[0], max(lo0 - 1, best[0] - 60), -4):
+                alt = best[1] if k == best[0] else self.short_layout(a, x, self.cwords[cptr:k], th)
+                if alt is None or alt[3] > self.H + EPS:
+                    continue
+                cols, hc, text, th2, t02 = alt
+                last = text[-1]
+                short = getattr(last, "cut", False) and last.natural < last.width * 0.85
+                # (the opening words of a perek or a mishna alone on the last line, half a line
+                # of them or more, as in Vilna: only where no full line closes the page)
+                opening = short and last.natural >= last.width * 0.5 and x - len(last.words) in self.off
+                if short and not opening:
+                    continue
+                q = dict(r)
+                q.update(b=x, at_end=False, text=text, th=th2, cols=cols, n=k - cptr, mode="short", total=th2,
+                         req=self.c_until(x), avail=self.c_until(x), hc=hc, t0=t02, T=max(0.0, t02 - self.vgap / 2),
+                         cnext=k, fits=True, runs_on=True)
+                if self.hole(q) > BIG_HOLE * self.H or self.misplaced(a, cptr, q):
+                    continue
+                if short:
+                    if opener is None or self.hole(q) <= self.hole(opener):
+                        opener = q
+                    continue
+                if self.hole(q) <= 1.5 * self.lh_comm:
+                    return q
+                if near is None or self.hole(q) < self.hole(near):
+                    near = q
+        # (none down to the foot: the nearest to it, a hole that is let be rather than a big one)
+        near = near or opener
+        if near is not None and self.hole(near) < self.hole(r):
+            return near
         return None
 
     def page_choices(self, a, cptr, min_text, opens=False):
@@ -5537,13 +5569,18 @@ class Book:
         return out
 
     wide_search = False     # layout_rif: a window with a big hole is tried again, with line_choices
+    fine_search = False     # and where that leaves one still: many more ends for each page
 
     def line_choices(self, a, cptr, first, min_text, keep=5):
         """Other ends for the page, line by line, a little before and after the usual one:
         only full pages with every comment on the page of its words. So a page before a hole
         may take a line or two less or more, and the hole after it closes."""
         got, line = {}, max(1, round((first["b"] - a) / max(1, len(first["text"]))))
-        for x in range(max(a + 1, first["b"] - 9 * line), min(self.total - 1, first["b"] + 5 * line) + 1, max(1, line // 2)):
+        back, on, step, most = 9, 5, max(1, line // 2), 2 * self.lh_comm
+        if self.fine_search:
+            # (a page a little short of the foot is let be, as a hole up to BIG_HOLE is)
+            keep, back, on, step, most = 14, 16, 8, max(1, line // 3), BIG_HOLE * self.H
+        for x in range(max(a + 1, first["b"] - back * line), min(self.total - 1, first["b"] + on * line) + 1, step):
             for ro in (False, True):
                 self.runon = ro
                 q = self.compose(a, x, cptr)
@@ -5562,7 +5599,7 @@ class Book:
                     continue
                 if getattr(last, "cut", False) and last.natural < last.width * 0.85:
                     continue
-                if q["th"] - q.get("t0", 0.0) < min_text or self.hole(q) > 2 * self.lh_comm:
+                if q["th"] - q.get("t0", 0.0) < min_text or self.hole(q) > most:
                     continue
                 key = (q["b"], q["cnext"])
                 if key in got or key == (first["b"], first["cnext"]) or self.misplaced(a, cptr, q):
@@ -5617,7 +5654,7 @@ class Book:
                 return sum(q.get("misplaced", 0) for q in st[2]), round(sum(x * x for x in big), 4)
 
             def choices(sa, sc, opens):
-                k = (sa, sc, self.wide_search)
+                k = (sa, sc, self.wide_search, self.fine_search)
                 if k not in memo:
                     memo[k] = self.page_choices(sa, sc, min_text, opens=opens)
                 return memo[k]
@@ -5660,6 +5697,12 @@ class Book:
                 self.wide_search = False
                 if cost(more[0]) < cost(states[0]):
                     states = more
+                if cost(states[0]) > (0, 0.0) and FINE_BEAM:
+                    self.wide_search = self.fine_search = True
+                    more = search(FINE_BEAM)
+                    self.wide_search = self.fine_search = False
+                    if cost(more[0]) < cost(states[0]):
+                        states = more
             path = states[0][2]
             done = path if states[0][0] >= self.total else path[:COMMIT]
             for r in done:
@@ -7460,6 +7503,18 @@ def perek_ends(m, comm):
 
 
 ROSH_BRACKETS = os.path.join(os.path.dirname(__file__), "..", "data", "rosh_brackets.txt")
+SIMAN_RIF = os.path.join(os.path.dirname(__file__), "..", "data", "siman_rif.txt")
+
+
+def siman_places(m, path=SIMAN_RIF):
+    """The places in the Rif decided by reading, for simanim whose opening words are on another
+    page than their passage: [(letters the siman opens with, letters of the Rif)]."""
+    out = []
+    for line in open(path, encoding="utf-8") if os.path.exists(path) else []:
+        p = [re.sub("[^א-ת]", "", x) for x in line.split("|")]
+        if not line.startswith("#") and len(p) == 3 and line.split("|")[0].strip() == m:
+            out.append((p[1], p[2]))
+    return out
 
 
 def rosh_brackets(m, rosh, path=ROSH_BRACKETS):
@@ -9208,6 +9263,7 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
         page_from.append(len(rif_letters))
         rif_letters += letters_of(w.text for l in pg["text"] for w in l.words)
 
+    places = siman_places(m)
     last_head = [""]
 
     def words_page(i, t):
@@ -9218,6 +9274,11 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
         if t is None:
             return None
         h = letters_of(x[0] for p in rosh[i]["paras"] for x in p if x[1] not in ("gem", "src", "star", "label"))[:150]
+        for first, rif_words in places:
+            q = rif_letters.find(rif_words)
+            if q >= 0 and first in h[:len(first) + 12]:
+                last_head[0] = h
+                return bisect.bisect_right(page_from, q) - 1
         lo = page_from[max(0, t - 3)]
         hi = page_from[t + 5] if t + 5 < len(rif_pages) else len(rif_letters)
         here = lambda q: bisect.bisect_right(page_from, q) - 1

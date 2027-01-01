@@ -1,5 +1,6 @@
 # Checks that every "רי״ף עמ׳" in the margin of the Rosh points to the page of the Rif that has its words: python3 check_rosh_marks.py book.pdf
-# (the page ranges are those of volume ד: set them for another volume)
+# ranges: <first>-<last>:<pages before the Rif's page 1>:<last page of the Rif> of every masechet,
+# e.g. 127-183:4:124 355-435:186:351 (volume ד, the default)
 import re,subprocess,sys,collections
 sys.stdout.reconfigure(encoding='utf-8')
 x=subprocess.run(['pdftotext','-bbox',sys.argv[1],'-'],capture_output=True,text=True).stdout
@@ -13,7 +14,8 @@ def lines(ws):
 def body(p): return ''.join(s for _,s in lines(P[p-1]))
 B={}
 tot=bad=0
-for (a,b,off) in((127,183,4),(355,435,186)):
+R_=[tuple(map(int,re.split('[-:]',a))) for a in sys.argv[2:]] or [(127,183,4,124),(355,435,186,351)]
+for (a,b,off,top) in R_:
     for p in range(a,b+1):
         L,R=(43,436) if p%2 else (62,456)
         mid=(L+R)/2
@@ -31,7 +33,7 @@ for (a,b,off) in((127,183,4),(355,435,186)):
                     q=''.join(s for _,s in lines(col))
                     sc={}
                     g=[q[k:k+9] for k in range(len(q)-9)]
-                    lo=5 if off==4 else 187; hi=124 if off==4 else 351
+                    lo=off+1; hi=top
                     for t_ in range(max(lo,n+off-5),min(hi,n+off+5)+1):
                         B.setdefault(t_,body(t_)); sc[t_-off]=sum(h in B[t_] for h in g)/max(1,len(g))
                     best=max(sc,key=sc.get); tot+=1
