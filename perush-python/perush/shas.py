@@ -7154,7 +7154,7 @@ def split_glued_words(rosh, rif, comm, counts):
                     a = a[:-1] + FINAL.get(a[-1], a[-1])
                     sc = two[(a, b)]
                     ok = sc >= 3 and one[a] >= 30 and one[b] >= 5 and (
-                        not whole or a in ("של", "כל", "בכל", "וכל", "לא", "ולא", "שלא", "דלא", "הוא"))
+                        not whole or a in ("של", "כל", "בכל", "וכל", "לא", "ולא", "שלא", "דלא", "הוא", "כלל"))
                     if ok and (best is None or sc > best[0]):
                         best = (sc, a, b)
                 if best:
@@ -7408,6 +7408,56 @@ def other_rashi(root, m, rif, e, refs, far=12):
     return out
 
 
+def perek_ends(m, comm):
+    """"סליקו להו כלל גדול המוציא" | "יין. חי:": the digital text took the great first word of
+    the next perek into the line that closes the one before. What follows the closing perek's
+    name (data/perakim.txt) is the head of the next comment, or a comment of its own when it has
+    its explanation ("הבונה. שאמרו באבות מלאכות"). A bare "פרק י\"ג" is a heading. -> what was set."""
+    names = [[norm(w) for w in x.split()] for x in perakim_of(m)]
+    out, k = [], 0
+    while k < len(comm):
+        t = comm[k]["tokens"]
+        w = [norm(str(x[0])) for x in t]
+        if w[:2] != ["סליקו", "להו"]:
+            k += 1
+            continue
+        if k + 1 < len(comm) and len(comm[k + 1]["tokens"]) == 2 and norm(str(comm[k + 1]["tokens"][0][0])) == "פרק":
+            out.append("כותרת: " + " ".join(str(x[0]) for x in comm.pop(k + 1)["tokens"]))
+        # (by their letters run together: "השב ת" for השבת; ר"א for רבי אליעזר)
+        full = lambda q: "".join(w[2:2 + q]).replace("רא", "רביאליעזר", 1) if w[2:3] == ["רא"] else "".join(w[2:2 + q])
+        n = max((q for a in names for q in range(1, len(w) - 1) if full(q) == "".join(a)), default=0)
+        # the next perek's name begins where its first word stands
+        at = max((a for a in range(len(names)) if "".join(names[a]) == full(n)), default=None) if n else \
+            next((a for a in range(len(names)) if w[2:3] == names[a][:1]), None)
+        heads = [nm[0] for nm in names[at + 1:at + 3]] if at is not None else []
+        cut = next((c for c in range(2 + max(n, 1), len(w)) if w[c] in heads), None)
+        bare = k + 1 < len(comm) and not any(x[1] is True for x in comm[k + 1]["tokens"][:1])
+        if cut is None:
+            cut = 2 + n if n and bare else len(t)
+        if cut >= len(t) or w[cut].startswith("וסליק"):
+            for x in t:
+                if n and x[1] not in ("gem", "src"):
+                    x[1] = True
+            k += 1
+            continue
+        rest = t[cut:]
+        stop = next((q for q, x in enumerate(rest) if re.search(r"[.:]$", str(x[0]))), None)
+        head = len(rest) if stop is None else stop + 1
+        for x in t[:cut] + rest[:head]:
+            if x[1] not in ("gem", "src"):
+                x[1] = True
+        comm[k]["tokens"] = t[:cut]
+        t[cut - 1][0] = re.sub(r"[.,:]*$", ":", str(t[cut - 1][0]))
+        nxt = comm[k + 1]["tokens"] if k + 1 < len(comm) else None
+        if nxt is not None and (stop is None or head == len(rest) and not any(x[1] is True for x in nxt[:1])):
+            comm[k + 1]["tokens"] = rest + nxt
+        else:
+            comm.insert(k + 1, dict(comm[k], tokens=rest))
+        out.append(" ".join(str(x[0]) for x in t[:cut]) + " ‖ " + " ".join(str(x[0]) for x in comm[k + 1]["tokens"][:6]))
+        k += 1
+    return out
+
+
 def load_masechet(root, m, found=None):
     s = sources(root, m)
     rosh = parse_rosh(read(s["rosh"])) if s["rosh"] else []
@@ -7429,6 +7479,9 @@ def load_masechet(root, m, found=None):
         report.append(f"{_s} דיבורים שנדבקו לסוף הפירוש הקודם הופרדו (data/comm_split.txt)")
     for _x in _sm:
         report.append(f"דיבור דבוק שלא נמצא מקומו: {_x}")
+    _pe = perek_ends(m, comm)
+    if _pe:
+        report.append(f"{len(_pe)} סופי פרקים במפרש הופרדו מתחילת הפרק הבא: " + " | ".join(_pe))
     report.append(f"{fix_typos(m, rosh, rif, comm)} טעויות דפוס בטקסט שתוקנו (data/typos.txt)")
     report.append(f"{split_glued_words(rosh, rif, comm, shas_counts(root))} מילים דבוקות שהופרדו (שלאהפילה: שלא הפילה)")
     # (a passage of the Rif whose words are strewn with quotation marks in the middle,
@@ -8283,6 +8336,54 @@ def whole_dibbur(comm, rif):
                     t[1] = "dh"
             out.append(" ".join(str(t[0]) for t in toks[:dl]) + " ‖ " + " ".join(str(t[0]) for t in toks[dl:dl + best]) +
                        " ‖ " + " ".join(str(t[0]) for t in toks[dl + best:dl + best + 2]))
+    # nothing of the dibbur marked but "גמ'" or its one first word ("גמ' | הא דאפשר הא דלא אפשר
+    # פירוש ...", "ר' | יהושע אומר עד ג' שעות שכן ...", "גמ' | בשבתך בביתך פרט לעוסק"): the
+    # Rif's words there, as far as the commentary goes with them, to its first stop
+    full = lambda w: {"ר": "רב", "רבי": "רב"}.get(norm(str(w)).replace("'", ""), sk(w))
+    for e in comm:
+        toks, dl, j = e["tokens"], e.get("dh_len", 0), e.get("para")
+        if j is None or dl >= len(toks) or dl and re.search(r"[א-ת]{2}[.:]$", str(toks[dl - 1][0])) or \
+                hadran_at(toks[:3]) is not None:
+            continue
+        head = [t for t in toks[:dl] if t[1] not in ("gem", "src", "star") and norm(str(t[0])) not in SKIP_DH]
+        if len(head) > 1 or not dl and len(toks) < 2:
+            continue
+        # (the words of the comment from its head, with their places)
+        mine = [(k, full(t[0])) for k, t in enumerate(toks[:dl + 45]) if t[1] not in ("gem", "src", "star")
+                and not (k < dl and norm(str(t[0])) in SKIP_DH) and full(t[0])]
+        end = 0
+        for reach, least in ((1, 2), (4, 4)):
+            if end:
+                break
+            ref = [full(t[0]) for p in rif[max(0, j - reach):j + reach + 1] for t in p["tokens"] if t[1] not in ("gem", "src", "star")]
+            ref = [w for w in ref if w]
+            for q in range(len(ref)):
+                x, y, last, miss = 0, q, 0, 0
+                while x < len(mine) and y < len(ref):
+                    if mine[x][1] == ref[y]:
+                        x, y = x + 1, y + 1
+                        last = x
+                        if re.search(r"[א-ת]{2}[.:]$", str(toks[mine[x - 1][0]][0])):
+                            break
+                    elif last and not miss and [w for _, w in mine[x + 1:x + 3]] == ref[y + 1:y + 3] and x + 2 < len(mine):
+                        miss, x, y = 1, x + 1, y + 1
+                    else:
+                        break
+                end = max(end, last)
+            end = end if end >= least else 0
+        if end < (3 if not dl or not head else 2) or mine[end - 1][0] < dl:
+            continue
+        n = mine[end - 1][0] + 1
+        if n < len(toks) and re.match(r"(וכו|וגו|כו)['׳.:]", str(toks[n][0])) and not re.search(r"[א-ת]{2}[.:]$", str(toks[n - 1][0])):
+            n += 1
+        if any(norm(str(t[0])) in ("מסכת", "סליק", "סליקא") for t in toks[dl:n]):
+            continue
+        e["dh_len"] = n
+        for t in toks[:n]:
+            if t[1] not in ("gem", "src", "star", "label"):
+                t[1] = "dh"
+        out.append(" ".join(str(t[0]) for t in toks[:dl]) + " ‖ " + " ".join(str(t[0]) for t in toks[dl:n]) +
+                   " ‖ " + " ".join(str(t[0]) for t in toks[n:n + 3]))
     return out
 
 
