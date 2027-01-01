@@ -7458,12 +7458,50 @@ def perek_ends(m, comm):
     return out
 
 
+ROSH_BRACKETS = os.path.join(os.path.dirname(__file__), "..", "data", "rosh_brackets.txt")
+
+
+def rosh_brackets(m, rosh, path=ROSH_BRACKETS):
+    """The brackets of the Vilna Rosh, that the digital text dropped with their words left
+    ("רבה רבא אמר" for "(רבה) [רבא] אמר"): masechet | words before | the words in their
+    brackets | words after (data/rosh_brackets.txt, in their order). -> (put back, not found)."""
+    n, missing = 0, []
+    bare = lambda w: re.sub("[^א-ת]", "", str(w))
+    toks = [t for x in rosh for p in x["paras"] for t in p if isinstance(t[0], str)]
+    words = [(bare(t[0]), t) for t in toks if bare(t[0])]
+    flat, at = [w for w, _ in words], 0
+    for line in open(path, encoding="utf-8") if os.path.exists(path) else []:
+        p = [x.strip() for x in line.split("|")]
+        if line.startswith("#") or len(p) < 4 or p[0] != m:
+            continue
+        b, a = [bare(w) for w in p[1].split() if bare(w)], [bare(w) for w in p[3].split() if bare(w)]
+        txt = [w for w in p[2].split() if bare(w)]
+        w = [bare(x) for x in txt]
+        for start in (max(0, at - 40), 0):
+            k = next((q for q in range(start, len(flat)) if flat[q:q + len(w)] == w and
+                      flat[max(0, q - len(b)):q] == b[-q:] * bool(q) and flat[q + len(w):q + len(w) + len(a)] == a), None)
+            if k is not None:
+                break
+        if k is None:
+            missing.append(line.strip())
+            continue
+        at = k
+        if not any(c in str(t[0]) for _, t in words[k:k + len(w)] for c in "()[]"):
+            for (_, t), new in zip(words[k:k + len(w)], txt):
+                t[0] = new
+            n += 1
+    return n, missing
+
+
 def load_masechet(root, m, found=None):
     s = sources(root, m)
     rosh = parse_rosh(read(s["rosh"])) if s["rosh"] else []
     rif = parse_rif(read(s["rif"])) if s["rif"] else []
     comm = parse_comm(read(s["comm"])) if s["comm"] else []
     report = []
+    _b, _bm = rosh_brackets(m, rosh)
+    if _b or _bm:
+        report.append(f"ברא\"ש {_b} סוגריים של וילנא הוחזרו (data/rosh_brackets.txt)" + (" || שלא נמצא מקומם: " + " | ".join(_bm) if _bm else ""))
     _h = split_hadran(rif, m)
     if _h:
         report.append(f"ברי\"ף {_h} פרקים שנמשכו מיד אחרי ההדרן קיבלו פתיחה כשאר הפרקים")
