@@ -4946,7 +4946,12 @@ class Book:
         seen_ = -1
         for k in range(len(self.c_pmax)):
             if self.c_at[k] is None:
-                self.c_pmax[k] = max(self.c_pmax[k], seen_)
+                # (no dibbur at all, only a word that goes on with the matter, "הלכך נקטינן",
+                # "ומיהו": with the comment before it, not with the passage after)
+                e_ = self.comm[k]
+                goes_on = (e_.get("dh_len") or 0) <= 1 and e_["tokens"] \
+                    and not str(e_["tokens"][0][0]).rstrip().endswith((".", ":"))
+                self.c_pmax[k] = seen_ if goes_on and seen_ >= 0 else max(self.c_pmax[k], seen_)
             else:
                 seen_ = max(seen_, self.c_pmax[k])
         # (in the commentary's order: a comment on a place further on, among comments on
@@ -9282,6 +9287,14 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
         lo = page_from[max(0, t - 3)]
         hi = page_from[t + 5] if t + 5 < len(rif_pages) else len(rif_letters)
         here = lambda q: bisect.bisect_right(page_from, q) - 1
+        # a mishna: where the Rif opens that very mishna ("מתני' בנה בית חדש"), however little of
+        # it the Rif and the Rosh have alike after its first words, and not its gemara
+        if any(x[0].startswith("מתני") for x in rosh[i]["paras"][0][:3]):
+            first = h[4:] if h.startswith("מתני") else h
+            q = rif_letters.find("מתני" + first[:10], lo, hi)
+            if q >= 0 and len(first) >= 10 and rif_letters.find("מתני" + first[:10], q + 1, hi) < 0:
+                last_head[0] = h
+                return here(q + 4)
         hits = {}
         for p_ in range(len(h) - 8):
             q = rif_letters.find(h[p_:p_ + 9], lo, hi)
