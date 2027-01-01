@@ -137,6 +137,50 @@ def blank(pw, ph):
     return Page(pw, ph)
 
 
+LOGO_PAGE = True         # the publisher's mark on a page of its own at the end of every volume
+LOGO_WIDTH = 25          # mm
+LOGO_FOOT = 17           # mm from the foot of the page to the foot of the mark
+
+
+def logo_path():
+    """The publisher's mark (images/logo.png beside the program, or inside the exe)."""
+    import sys
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(base, "images", "logo.png")
+
+
+def logo_page(pw, ph, path):
+    """A page with nothing on it but the publisher's mark: small, in the middle, at the foot
+    of the page."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage
+    page = Page(pw, ph)
+    img = QImage(path)
+    if img.isNull() or img.width() <= 0:
+        return page
+    w = min(pw * 0.22, LOGO_WIDTH * PT_PER_MM)
+    h = w * img.height() / img.width()
+    box = QRectF((pw - w) / 2, ph - LOGO_FOOT * PT_PER_MM - h, w, h)
+    page.paint = [lambda p: p.drawImage(box, img)]
+    return page
+
+
+def with_end_pages(out, pw, ph, logo=LOGO_PAGE):
+    """The volume as it is printed: it ends on the back of its last leaf (a left-hand page,
+    an even number), and that page holds the publisher's mark alone. When the volume ends on
+    a left-hand page with something on it, a blank page comes before the mark. (The front
+    pages put before the file are two, so they leave the count even or odd as it is.)"""
+    path = logo_path()
+    if not logo or not os.path.exists(path):
+        if len(out) % 2:
+            out.append(blank(pw, ph))
+        return out
+    if len(out) % 2 == 0:
+        out.append(blank(pw, ph))
+    out.append(logo_page(pw, ph, path))
+    return out
+
+
 DEDICATION = ("הספר עומד ועוצב בסיוע ומימון", "אבנר ובנו צור אליאסיאן",
               "זכות התורה תעמוד להם ולבני משפחותיהם עד עולם")
 
@@ -207,7 +251,7 @@ def add_front(path, volume, page=B5):
     os.replace(path + ".tmp", path)
 
 
-def assemble(ms, books, page=B5, margin=SIZES["margin"]):
+def assemble(ms, books, page=B5, margin=SIZES["margin"], logo=LOGO_PAGE):
     """The pages of a file, with the numbers at their feet (counting the front pages
     put before them)."""
     pw, ph = page[0] * PT_PER_MM, page[1] * PT_PER_MM
@@ -227,8 +271,7 @@ def assemble(ms, books, page=B5, margin=SIZES["margin"]):
             if len(out) % 2:
                 out.append(blank(pw, ph))
     out += contents(pw, ph, ms, books)
-    if len(out) % 2:
-        out.append(blank(pw, ph))
+    out = with_end_pages(out, pw, ph, logo)
     st = Style("Frank Ruhl Libre", 7)
     for n, p in enumerate(out):
         if p.frames or getattr(p, "numbered", False):
@@ -332,14 +375,14 @@ def report(books, files):
     return rep
 
 
-def build_shas(root, out_dir, fonts, jobs=4, only=None, log=print):
+def build_shas(root, out_dir, fonts, jobs=4, only=None, log=print, logo=LOGO_PAGE):
     from .render import export_pdf
     books = build_all(root, fonts, jobs=jobs, only=only, log=log)
     os.makedirs(out_dir, exist_ok=True)
     files = []
     for vol, ms in volumes(books):
         name = file_name(ms)
-        pages = assemble(ms, books)
+        pages = assemble(ms, books, logo=logo)
         export_pdf(pages, os.path.join(out_dir, name + ".pdf"), name)
         add_front(os.path.join(out_dir, name + ".pdf"), vol)
         export_pdf([cover_page(ms, len(pages) + front_pages(), vol)], os.path.join(out_dir, "כריכה - " + name + ".pdf"),

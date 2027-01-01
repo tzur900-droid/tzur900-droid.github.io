@@ -4,8 +4,9 @@
     python main.py project.json out.pdf  lay out a project straight to PDF (no window)
     python main.py --import OUT_DIR files…  convert Sefaria text files into project files
         (--comms onkelos,orhachaim chooses the commentaries; default onkelos,rashi,ramban)
-    python main.py --shas LIBRARY OUT_DIR [--jobs 4] [--only שבת,מגילה]
-        the Rosh and the Rif of the whole Shas from the Otzaria library folder (B5, checked)
+    python main.py --shas LIBRARY OUT_DIR [--jobs 4] [--only שבת,מגילה] [--no-logo]
+        the Rosh and the Rif of the whole Shas from the Otzaria library folder (B5, checked);
+        every volume ends with the publisher's mark on a page of its own (--no-logo: without it)
 """
 import os
 import sys
@@ -43,7 +44,8 @@ def main():
         rest = sys.argv[4:]
         jobs = int(rest[rest.index("--jobs") + 1]) if "--jobs" in rest else max(1, (os.cpu_count() or 2) - 1)
         only = rest[rest.index("--only") + 1].split(",") if "--only" in rest else None
-        files, _ = build_shas(sys.argv[2], sys.argv[3], os.path.join(base_dir(), "fonts"), jobs=jobs, only=only)
+        files, _ = build_shas(sys.argv[2], sys.argv[3], os.path.join(base_dir(), "fonts"), jobs=jobs, only=only,
+                                logo="--no-logo" not in rest)
         print("\n".join(f"{n}: {k} עמודים" for n, _, k in files))
         return 0
 
