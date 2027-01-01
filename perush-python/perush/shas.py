@@ -9063,6 +9063,8 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
         page_from.append(len(rif_letters))
         rif_letters += letters_of(w.text for l in pg["text"] for w in l.words)
 
+    last_head = [""]
+
     def words_page(i, t):
         """The page of the Rif where the siman's opening words begin, when they are not on the
         page where its passage begins but by it (a passage that goes on over a page or two;
@@ -9087,19 +9089,38 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
         # (of the places nearly as long as the longest, the one that begins soonest in the
         # siman; then the longest; then the nearest to the passage)
         follow = para_page.get(al[i + 1]) if i + 1 < len(al) else None
-        found = []
+        found, heads, mishna = [], [], []
+        is_mishna = any(x[0].startswith("מתני") for x in rosh[i]["paras"][0][:3])
         for d in near:
             if near[d] < max(9, .6 * top):
                 continue
             a_, e_ = min((min(v), e) for e, v in hits.items() if abs(e - d) <= 50)
             pg_ = here(e_ + a_)
+            # (the siman's very first words, at some length, and not back to a page before the
+            # last mark: a place of its own, even past the page of the next siman)
+            head = a_ <= 3 and near[d] >= 20 and (last_target is None or pg_ >= last_target)
+            if head:
+                heads.append((near[d], pg_))
+                if is_mishna and rif_letters[:e_ + a_].endswith("מתני"):
+                    mishna.append((-near[d], pg_))
             # (a few words that are not at the head of the siman; a short piece said again on
             # a page before the last mark, or on past the page of the next siman: not its place)
-            if near[d] < 17 and a_ or near[d] < 45 and rest is not None and last_target is not None and pg_ < last_target \
-                    or near[d] < 45 and follow is not None and t <= follow < pg_:
+            if near[d] < 17 and a_ or not head and (near[d] < 45 and rest is not None and last_target is not None and pg_ < last_target \
+                    or near[d] < 45 and follow is not None and t <= follow < pg_):
                 continue
             found.append((a_ // 10, -near[d], abs(pg_ - t), pg_))
-        return min(found)[3] if found else rest
+        prev_h, last_head[0] = last_head[0], h
+        # a mishna: where the Rif has it as the mishna, not where its gemara says it again
+        if mishna:
+            return min(mishna)[1]
+        if not found:
+            return rest
+        # said twice by the Rif about as long: where it is said first (when the siman before
+        # does not open with the same words: "שלשה אחין שנים מהן נשואין", two mishnayot)
+        _a, n_, _b, pg_ = min(found)
+        if prev_h and prev_h[10:20] in h[:40]:
+            return pg_
+        return min([q for c, q in heads if q < pg_ and c >= .65 * -n_] + [pg_])
 
     if os.environ.get("DUMP_MARKS"):       # what the marks are decided by, to check them without a build
         import pickle
