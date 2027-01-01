@@ -73,6 +73,7 @@ DEFAULTS = {
     "gmBand": 4,             # a Talmud page: lines of the commentaries above the text
     "gmMain": 40,            # a Talmud page: the text column's share of the width (%)
     # a volume of several books (tools/tanakh_pdf.py), and a book that saves pages
+    "logoPage": True,        # the publisher's mark (images/logo.png) on a page of its own at the end of the exported book
     "titleBlank": True,      # in book form: a blank page behind the title page, so the text begins on a left-hand page
     "pageParity": 0,         # 1: the first page of text is a right-hand page (the book follows others in a volume)
     "parashaInline": False,  # a parasha doesn't open a page: its name goes in the margin (with marginMarks)

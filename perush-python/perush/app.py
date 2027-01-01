@@ -22,6 +22,7 @@ from . import cover, model
 from .checks import check, describe, summary
 from .engine import Cancelled, Engine
 from .render import export_pdf, page_image
+from .titlepage import with_end_pages
 from .textlayout import user_fonts_dir
 
 APP_NAME = "עימוד פירושים"
@@ -532,7 +533,7 @@ class MainWindow(QMainWindow):
 
                 pages = Engine(p, progress).run()
                 out = os.path.join(folder, name + ".pdf")
-                export_pdf(pages, out, p.get("title", name))
+                export_pdf(with_end_pages(pages, p), out, p.get("title", name))
                 done.append(name)
             except Cancelled:
                 break
@@ -704,6 +705,7 @@ class MainWindow(QMainWindow):
             "inlineChapters": QCheckBox("פרק בתוך הטקסט (אות הפרק גדולה ומודגשת, בלי שורת כותרת)"),
             "bookMode": QCheckBox("צורת ספר: התרגום תמיד בצד הפנימי (העמוד הראשון שמאלי)"),
             "titlePage": QCheckBox("עמוד שער (שם הספר, הפירושים וההקדשה)"),
+            "logoPage": QCheckBox("סמל ההוצאה בעמוד האחרון (בקובץ ה-PDF)"),
         }
         for c in self.cb.values():
             form.addRow(c)
@@ -1845,7 +1847,10 @@ class MainWindow(QMainWindow):
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
         try:
-            export_pdf([self.pages[i] for i in chosen], path, self.project["title"])
+            chosen_pages = [self.pages[i] for i in chosen]
+            if len(chosen) == len(self.pages):
+                chosen_pages = with_end_pages(chosen_pages, self.project)    # the whole book: its last page too
+            export_pdf(chosen_pages, path, self.project["title"])
         except Exception as e:
             QMessageBox.warning(self, APP_NAME, f"הייצוא נכשל:\n{e}")
             return
