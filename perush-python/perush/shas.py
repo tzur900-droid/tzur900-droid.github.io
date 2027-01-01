@@ -2729,6 +2729,26 @@ def first_quote(rosh, short=12, log=None, masechet=None):
     return count
 
 
+def drop_daf_echo(rosh):
+    """A reference to the gemara's page left in the words of the Rosh by the source ("ד' קח:
+    זה הכלל"), where the page itself is marked just by it ([קח:]): the mark is enough. Not a
+    "דף קיח:" the Rosh himself names (no such mark by it). -> references dropped."""
+    n = 0
+    for s in rosh:
+        for p in s["paras"]:
+            k = 0
+            while k < len(p) - 1:
+                a, b = p[k][0], p[k + 1][0]
+                if isinstance(a, str) and isinstance(b, str) and norm(a) in ("ד", "דף") and p[k][1] not in ("gem", "src") \
+                        and re.fullmatch(r"[א-ת]{1,4}[.:]", b) and p[k + 1][1] not in ("gem", "src") \
+                        and any(t[1] == "gem" and str(t[0]).strip("[]") == b for t in p[max(0, k - 6):k + 8]):
+                    del p[k:k + 2]
+                    n += 1
+                    continue
+                k += 1
+    return n
+
+
 def drop_requotes(rosh, rif, al, before=5, share=0.6, log=None):
     """A line of the Rif the Rosh brings again in its own words (after it has quoted the
     passage, in the discussion that follows: "ומקשינן ... למה האריך הש"ס לומר אי דקא טעין
@@ -8647,6 +8667,7 @@ def prepare_masechet(root, m, fix=None):
     report.append(f"ב{comm_name} {name_only_plain(comm)} מילים שהן רק שם של חכם (כר' יוחנן בן ברוקה) - רגילות")
     report.append(f"ב{comm_name} {dibbur_only_plain(comm)} מילים של דיבור המתחיל של רש\"י בלבד (לשון הגמרא) בלי פירושו - רגילות")
     report.append(f"ב{comm_name} {dibbur_then_comment(comm)} מילים של דיבור של רש\"י שהמפרש מביא עם פירושו אחריו - מודגשות")
+    report.append(f"ברא\"ש הוסרו {drop_daf_echo(rosh)} הפניות דף כפולות שבתוך הלשון")
     _bd, _bdm = bold_decisions(m, comm, rosh)
     _br, _brm = bold_decisions(m, comm, rosh, BOLD_REVIEW)
     _bd += _br
@@ -9080,6 +9101,12 @@ def build_masechet(root, m, first_day, ndays, page=(210, 297), sizes=None, fix=N
             found.append((a_ // 10, -near[d], abs(pg_ - t), pg_))
         return min(found)[3] if found else rest
 
+    if os.environ.get("DUMP_MARKS"):       # what the marks are decided by, to check them without a build
+        import pickle
+        order_ = list(dict.fromkeys(l.unit.ref for pg in rosh_pages for col in pg["cols"] for l in col
+                                    if l.unit.kind == "p" and l.unit.first))
+        pickle.dump((rosh, al, para_page, rif_letters, page_from, order_),
+                    open(os.path.join(os.environ["DUMP_MARKS"], f"marks_{m}.pkl"), "wb"))
     # in the Rosh's margin, by the line where a siman begins: the page of the Rif where its
     # passage is (when it is not the page named before it)
     last_target = None
