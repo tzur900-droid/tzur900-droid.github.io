@@ -1759,7 +1759,8 @@ def ref_decisions(m, rosh, rif, comm, path=REF_REVIEW):
                     kind = "gem" if right.startswith("[") else "src" if right.startswith("(") else None
                     # (what of the replaced words does not belong to the reference stays)
                     tail = re.search(r"[)\]]([.:,;]*)$", str(toks[b - 1][0]))
-                    new = right + (tail.group(1) if tail and kind else "")
+                    # ("-": what stands there is no part of the text, "דף טו עא" inside a sentence)
+                    new = "" if right == "-" else right + (tail.group(1) if tail and kind else "")
                     toks[a:b] = [[new, kind] + list(toks[a][2:])] if kind else \
                         [[w, "src" if w.startswith("(") else "gem" if w.startswith("[") else False]
                          for w in re.findall(r"\([^)]*\)[.:,;]*|\S+", new)]
@@ -8813,6 +8814,11 @@ def prepare_masechet(root, m, fix=None):
     _bdm += _brm
     _tf, _tfm = typo_decisions(m, rosh, rif, comm)
     report.append(f"{_tf} טעויות דפוס שתוקנו במקומן, אחרי השוואה לטקסט אחר (data/typos_review.txt)")
+    # (two stops together, "בשבת::.", "(ירמיה מד)::": the strongest alone)
+    for _p in [p for x in rosh for p in x["paras"]] + [p["tokens"] for p in rif] + [e["tokens"] for e in comm]:
+        for _t in _p:
+            if isinstance(_t[0], str) and _t[1] != "star" and re.search(r":[.,:]+$|[.,]+:$", _t[0]):
+                _t[0] = re.sub(r"[.,:]+$", ":", _t[0])
     for _x in _tfm:
         report.append(f"תיקון דפוס שלא נמצא מקומו: {_x}")
     report.append(f"{_bd} מילים שונו לפי החלטות ההדגשה שבקריאה (data/bold_decisions.txt)")
