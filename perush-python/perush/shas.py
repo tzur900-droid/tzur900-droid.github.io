@@ -9049,6 +9049,16 @@ def prepare_masechet(root, m, fix=None):
         if t is not None and t[1] not in ("gem", "src", "star", "hadran", "label") and re.fullmatch(r"[א-ת'\"״׳]+", str(t[0])) \
                 and norm(str(t[0])) not in ("דהא", "כי", "אבל", "אלא", "דאמר", "ואמר", "אמר", "אי"):
             t[0] = str(t[0]) + ":"
+    # (a geresh the source parted from its word, "מתני '": back to the word)
+    for p_, e_ in [(p_, None) for x in rosh for p_ in x["paras"]] + [(e["tokens"], e) for e in rif + comm]:
+        for k in range(len(p_) - 1, 0, -1):
+            if str(p_[k][0]).strip() in ("'", "׳") and p_[k - 1][1] not in ("gem", "src"):
+                p_[k - 1][0] = str(p_[k - 1][0]) + "'"
+                p_.pop(k)
+                if e_ is not None and e_.get("dafs"):
+                    e_["dafs"] = [(q - 1 if q >= k else q, d) for q, d in e_["dafs"]]
+                if e_ is not None and k < e_.get("dh_len", 0):
+                    e_["dh_len"] -= 1
     # (גמ' and מתני' that open a paragraph: the label's font, whatever a rule made of them)
     # (in the Rif too: "[טו:] מתני' ומודה ר' יהושע")
     # (the Rif's "מתניתין דקתני" written in full is his own talk of the Mishna, no label)
@@ -9072,7 +9082,24 @@ def prepare_masechet(root, m, fix=None):
         if t[0][1] == "gem" and hadran_at(t) == 1 and len(t) <= 12:
             t.pop(0)
             rif[-1]["dafs"] = [(max(0, k - 1), d) for k, d in rif[-1]["dafs"]]
+    # (the same in the commentary: the mark alone on a line over his "הדרן עלך")
+    for j, e in enumerate(comm):
+        if e.get("gem") and hadran_at(e["tokens"]) == 0:
+            g = e.pop("gem")
+            if j + 1 < len(comm) and not comm[j + 1].get("gem"):
+                comm[j + 1]["gem"] = g
     report.append(f"ברא\"ש {whole_pairs(rosh)} מילים בצמדים שהם מילה אחת (עובד כוכבים) ובלשון הרא\"ש עצמו בקצה הדגשה")
+    # (מתני'/גמ' at the head of a passage with no geresh in the source, "מתני (קלג.) עושין";
+    # and the amud after it in the round brackets of a reference: the page's own mark)
+    for p_, e_ in [(p_, None) for x in rosh for p_ in x["paras"]] + [(e["tokens"], e) for e in rif + comm]:
+        k = next((k for k, t in enumerate(p_) if t[1] != "gem"), None)
+        if k is None or str(p_[k][0]).strip("'׳") not in ("מתני", "גמ"):
+            continue
+        # (not "מתני לה", "רב אשי מתני": a verb; at a passage's head it is the label)
+        p_[k][0] = str(p_[k][0]).strip("'׳") + "'"
+        x = p_[k + 1] if k + 1 < len(p_) else None
+        if x is not None and x[1] == "src" and re.fullmatch(r"\([א-ת]{1,3}[.:]\)", str(x[0])):
+            x[0], x[1] = "[" + str(x[0])[1:-1] + "]", "gem"
     # (the suspect places, against Rashi's words the entry was compared with and the Rif's
     # passages on the subject, before those are let go)
     from .shas_check import suspects
